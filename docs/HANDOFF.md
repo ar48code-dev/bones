@@ -21,7 +21,7 @@ Written 2026-11-27 at the end of the Kiro Web session. Nothing was built beyond 
 
 The last commit after these is the one that adds this file.
 
-### Files (47 tracked, about 110 KB)
+### Files (48 tracked including this file, about 120 KB of text)
 - Specs: `.kiro/specs/{bones-runtime,orbit-app,second-chance-app,proof-playground}/{requirements,design,tasks}.md`.
 - Steering: `.kiro/steering/{honesty,product,structure,tech}.md`.
 - Root: `README.md`, `KIRO_MASTER_PROMPT.md`, `LICENSE` (name still `[YOUR NAME]`), `Makefile`, `requirements.txt`, `.gitignore`.
