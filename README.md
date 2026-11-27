@@ -14,7 +14,7 @@ Nothing under `bones/`, `apps/` or `mcp/` exists yet; Kiro builds it from the sp
 
 ## How to use with Kiro
 1. Fill the LICENSE name, open this folder in Kiro, confirm `.kiro/steering` and `.kiro/specs` load.
-2. Paste `KIRO_MASTER_PROMPT.md`, then `docs/REPLY_TO_KIRO_ROUND1.md` if continuing round one.
+2. Paste `KIRO_MASTER_PROMPT.md`.
 3. Create the hooks from `docs/KIRO_HOOKS.md`. Keep `docs/BUILD_LOG.md` current. Commit often.
 4. Before submitting, walk `docs/SUBMISSION_CHECKLIST.md`.
 

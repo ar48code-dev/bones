@@ -4,7 +4,7 @@
 `apps/second_chance/server.py` (FastAPI), `static/`, `providers/simulated.py`, `providers/paypal_sandbox.py`, `planner.py` (payment intent parser: rule-based; optional model behind the Planner interface), `README.md`.
 
 ## Provider port (from bones.commit)
-`stage(payload, idempotency_key) -> ref`, `commit(ref, amount) -> status`, `cancel(ref) -> status`, `refund(ref, amount) -> status`, `status(ref) -> status`.
+`stage(payload, key) -> ref` (`key` is the idempotency key), `commit(ref, amount) -> status`, `cancel(ref) -> status`, `refund(ref, amount) -> status`, `status(ref) -> status`. Identical to the port in `bones-runtime/design.md`.
 SimulatedProvider: in-memory ledger; states AUTHORIZED, CAPTURED, VOIDED, EXPIRED, REFUNDED; configurable windows; failure injection (timeout, error, duplicate delivery); idempotent by key.
 PayPalSandboxProvider (optional): Orders v2 `intent=AUTHORIZE`; capture and void through the Payments API on the authorization id; sandbox base URL only; credentials from `PAYPAL_CLIENT_ID` and `PAYPAL_CLIENT_SECRET` environment variables; requires a sandbox buyer approval step, so it is demo-only and off by default. Verify endpoints in PayPal's current documentation before coding.
 

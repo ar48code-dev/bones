@@ -1,7 +1,11 @@
 # ORBIT contract: the Action Algebra and what "restored" means
 
-Legend: ✅ tested in the proof-of-concept (numbers below) · 🟡 designed, not yet built or tested · ⛔ not representable (the closed schema cannot express it)
-Source of numbers: `poc_results.json`, `contract_results.json` (random file trees; one local filesystem; Linux).
+> **All numbers and ✅ marks in this document are earlier-prototype results, not evidence for this repository.** They came from a prototype written outside Kiro (now `_reference/`, git-ignored). The result files they cite (`poc_results.json`, `contract_results.json`) are not in this repo. They will be replaced by numbers from real runs here (`make fuzz` -> `docs/scorecard.json`, with command, seed and commit) before submission. The prototype also had a scope-check bug its tests missed: `docs/KNOWN_SEED_ISSUES.md`.
+
+Legend: ✅ passed in the earlier prototype (not yet re-proven in this repo) · 🟡 designed, not yet built or tested · ⛔ not representable (the closed schema cannot express it)
+Earlier-prototype setup: random file trees; one local filesystem; Linux.
+
+Two separate axes describe every action (spec R16): the **control** (JOURNAL_UNDO, STAGED_COMMIT, HARD_GATE) drives behavior and is the primary field; the **risk badge** (FULLY_REVERSIBLE, PARTIALLY_REVERSIBLE, NO_UNDO) is what the UI shows the user.
 
 ## 1. State and what "restored" means
 ORBIT compares file-system states at three levels. Each level includes the one before.
@@ -18,20 +22,20 @@ ORBIT compares file-system states at three levels. Each level includes the one b
 
 ## 2. The closed Action Algebra
 The plan is JSON validated against `action_schema.json` (✅: valid plan accepted; 6 of 6 invalid or unknown plans rejected, including `shell`, extra fields, wrong modes, empty plans). The model can only emit these. Anything else is ⛔.
-| Action | Parameters | Preconditions | Effect | Inverse | Class | Status |
-|---|---|---|---|---|---|---|
-| `move` (also covers rename: same parent) | src, dst | src exists; dst absent; parent(dst) is a folder; dst not inside src; both inside scope | rename | rename back, only if the moved object is unchanged | FULLY_REVERSIBLE | ✅ |
-| `mkdir` | path | path absent; parent is a folder | create folder | remove it, only if empty | FULLY_REVERSIBLE | ✅ |
-| `trash` | path | exists; not the scope root | copy into ORBIT's own vault, then remove the original | restore from vault, only if the path is free | FULLY_REVERSIBLE while the vault is intact | ✅ |
-| `copy` (files) | src, dst | src is a regular file; dst absent; parent is a folder | copy with metadata | delete the copy, only if unchanged | FULLY_REVERSIBLE | ✅ |
-| `chmod` | path, mode ∈ {0600, 0644, 0755} | regular file | set mode (old mode saved before) | restore old mode | FULLY_REVERSIBLE | ✅ |
-| `copy` (folders), `restore_from_trash` (user invoked) | | | | | FULLY_REVERSIBLE | 🟡 |
-| `change_setting` | key, value (allow-listed keys) | old value readable | write setting | write old value | PARTIALLY_REVERSIBLE | 🟡 |
-| `launch_app` | app id (allow-listed) | app exists | start app | none (ORBIT does not close apps) | NO_UNDO, shown as a side effect | 🟡 |
-| `install_package` | name (allow-listed, package manager) | in allow-list | install | uninstall, which may leave residue | PARTIALLY_REVERSIBLE, extra confirmation | 🟡 |
-| permanent delete, network write, arbitrary shell, GUI clicking | | | | | ⛔ not in the schema | ✅ |
+| Action | Parameters | Preconditions | Effect | Inverse | Control | Risk badge | Status |
+|---|---|---|---|---|---|---|---|
+| `move` (also covers rename: same parent) | src, dst | src exists; dst absent; parent(dst) is a folder; dst not inside src; both inside scope | rename | rename back, only if the moved object is unchanged | JOURNAL_UNDO | FULLY_REVERSIBLE | ✅ |
+| `mkdir` | path | path absent; parent is a folder | create folder | remove it, only if empty | JOURNAL_UNDO | FULLY_REVERSIBLE | ✅ |
+| `trash` | path | exists; not the scope root | copy into the runtime's own vault, then remove the original | restore from vault, only if the path is free | JOURNAL_UNDO | FULLY_REVERSIBLE while the vault is intact | ✅ |
+| `copy` (files) | src, dst | src is a regular file; dst absent; parent is a folder | copy with metadata | delete the copy, only if unchanged | JOURNAL_UNDO | FULLY_REVERSIBLE | ✅ |
+| `chmod` | path, mode ∈ {0600, 0644, 0755} | regular file | set mode (old mode saved before) | restore old mode | JOURNAL_UNDO | FULLY_REVERSIBLE | ✅ |
+| `copy` (folders), `restore_from_trash` (user invoked) | | | | | JOURNAL_UNDO | FULLY_REVERSIBLE | 🟡 |
+| `authorize_payment` (Second Chance) | payee, amount, currency, hold window | within signed policy limits and allow-list | authorize, hold, then capture | void before capture; after capture only a separate `refund` (compensating, never called undo) | STAGED_COMMIT | PARTIALLY_REVERSIBLE while pending, NO_UNDO after capture | 🟡 |
+| permanent delete, network write, arbitrary shell, GUI clicking | | | | | HARD_GATE | not expressible | ⛔ not in the schema |
 
-Plan risk = the worst class among its actions. A NO_UNDO or PARTIALLY_REVERSIBLE action is labelled in the plan view.
+Plan risk badge = the worst badge among its actions. A NO_UNDO or PARTIALLY_REVERSIBLE action is labelled in the plan view.
+
+**Out of scope for v1 (cut; not in the schema, so they are ⛔ for now):** `change_setting`, `launch_app`, `install_package`. They were in the earlier design as PARTIALLY_REVERSIBLE or NO_UNDO actions; they are removed because they cannot be restored to E3 and `install_package` needs network access.
 
 ## 3. Plan validation (before anything is shown as approvable)
 1. Schema validation (closed set, no extra fields, max actions).

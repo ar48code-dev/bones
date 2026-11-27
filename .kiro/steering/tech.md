@@ -8,4 +8,6 @@ inclusion: always
 - Security: resolve every path with realpath and check it is inside the approved scope; never follow symlinks out of scope; per-session temp dirs for the hosted sandbox with caps (files, bytes, seconds); rate limiting; no secrets in the repo (read credentials from environment variables only); the hosted app must run with no credentials at all.
 - Style: type hints, small pure functions, no hidden global state, explicit error types (Rejected, Conflict, Crash).
 - Deployment: Dockerfile; choose a host with a free tier and confirm it stays up until Jan 29, 2027.
-- Spec rule: the 14 acceptance criteria in `docs/CONTRACT.md` section 9 are the source of truth for the runtime. Do not weaken them.
+- Spec rule: the 14 acceptance criteria in `docs/CONTRACT.md` section 9 are the source of truth for the runtime. Do not weaken them. **R1-R14 in `bones-runtime/requirements.md` mirror CONTRACT section 9 items 1-14 one-to-one (R1 = item 1, ... R14 = item 14; the R-version may add detail but never removes any). R15-R21 are additions.**
+- Signatures: Ed25519 only (`bones/ed25519.py`, pure Python RFC 8032, tested against the RFC vectors) for policies and receipts. HMAC-SHA256 only for short-lived, single-use approval tokens. Private keys live in a mode-0600 file outside the repo. Receipts and policies are tamper-evident, not tamper-proof.
+- Python: 3.11+ everywhere (code, tests, Dockerfile). Do not use 3.12-only features.

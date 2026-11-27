@@ -5,11 +5,13 @@ inclusion: always
 
 **One idea:** every action an AI agent takes gets the control that matches how undoable it is.
 
-| Class | Control | Example |
+| Control (primary field) | What it does | Example |
 |---|---|---|
 | JOURNAL_UNDO | write-ahead journal + our own vault + verified undo | move / rename / trash / copy / chmod a file |
 | STAGED_COMMIT | stage first, commit later, cancel window, then commit or void | payment: authorize now, capture later, void to cancel |
 | HARD_GATE | not expressible in the plan schema (blocked) | permanent delete, arbitrary shell, unknown network writes |
+
+Two separate axes (R16): the **control** above drives behavior; the **risk badge** (FULLY_REVERSIBLE, PARTIALLY_REVERSIBLE, NO_UNDO) is what the UI shows the user. A pending payment is PARTIALLY_REVERSIBLE; after capture it is NO_UNDO and only a refund exists.
 
 **Skeleton (`bones/`)**: the reusable runtime: typed actions, validator, dry-run simulator, journal, vault, undo, staged commits, signed policy, masking, planners, timeline.
 **App A (`apps/orbit/`)**: organizes files from plain-English goals. Plan shown as a diff, approve, run, verified undo.

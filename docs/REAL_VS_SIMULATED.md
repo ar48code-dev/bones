@@ -1,9 +1,11 @@
 # What is real and what is simulated (update from real runs before submitting)
+> Nothing in this repo has been built or measured yet. Any numbers that appear below or in `docs/CONTRACT.md` are **earlier prototype results, not evidence for this repo**, until `docs/scorecard.json` (from `make fuzz`, with seed and commit) replaces them. The "Real" column describes what will be real once built, not what exists today.
+
 | Part | Status | Notes |
 |---|---|---|
-| File actions, journal, vault, undo, crash recovery, conflict handling | Real | Seed tests: see `_reference/poc_results.json`, `_reference/contract_results.json`; rerun and replace with `docs/scorecard.json` |
-| Dry-run simulator | Real | parity tested against the real executor |
-| Signed policy | Real (tamper-evident, not tamper-proof) | key stored on the same machine |
+| File actions, journal, vault, undo, crash recovery, conflict handling | Real when built (not built yet) | Earlier prototype results only (not evidence for this repo; its result files are not in the repo). Replace with `docs/scorecard.json` |
+| Dry-run simulator | Real when built (not built yet) | parity to be tested against the real executor; earlier prototype claimed parity, not evidence for this repo |
+| Signed policy and receipts | Real when built (Ed25519; tamper-evident, not tamper-proof) | key stored on the same machine |
 | Hosted ORBIT | Real engine on a per-session sandbox folder | never touches host files |
 | Planner: RuleBasedOrganizer | Real, deterministic | no AI model involved |
 | Planner: language model | [fill in: none / which model / optional] | the runtime enforces every rule for any planner |

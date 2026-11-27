@@ -11,7 +11,7 @@ Provider facts (checked against PayPal's documentation; re-verify before relying
 4. As a judge, I want to try it with no account, no real money and no credentials.
 
 ## Acceptance criteria (EARS)
-B1. WHEN the user states a payment intent THEN the app SHALL propose a plan through a Planner, show payee, amount, currency, hold window and reversibility class (STAGED_COMMIT), and SHALL NOT contact a provider until approval.
+B1. WHEN the user states a payment intent THEN the app SHALL propose a plan through a Planner, show payee, amount, currency, hold window, the control (STAGED_COMMIT) and the risk badge (R16), and SHALL NOT contact a provider until approval.
 B2. WHEN a policy exists (per-payment limit, daily limit, payee allow-list, currency) THEN every payment SHALL be checked against the signed policy, and a violation SHALL block the plan with the exact rule named.
 B3. WHEN approved THEN the app SHALL authorize through the provider port with an idempotency key and show a PENDING item with a countdown and a Cancel button.
 B4. WHEN the cancel window ends without cancel THEN the app SHALL capture exactly once; IF cancelled first THEN it SHALL void and record it; captured amount SHALL never exceed the authorized amount.
