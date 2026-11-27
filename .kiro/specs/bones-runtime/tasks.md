@@ -15,7 +15,7 @@
 - [ ] T12 `planners.py`: Planner interface, RuleBasedOrganizer (by type and date), EvilPlanner. Property P14. (R18)
 - [ ] T13 `masking.py`. Property P13. (R19)
 - [ ] T14 `timeline.py`. (R20)
-- [ ] T15 `fuzz.py` CLI: `python -m bones.fuzz --trials N --seed S` -> JSON scorecard (E1/E2/E3 counts, recovery, conflicts, escapes, parity, commit invariants). Numbers must come from the run. (proof)
+- [ ] T15 `fuzz.py` CLI: `python -m bones.fuzz --trials N --seed S --out FILE` (the Makefile passes both `--seed` and `--out`; the seed, command and commit are written into the scorecard) -> JSON scorecard (E1/E2/E3 counts, recovery, conflicts, escapes, parity, commit invariants). Numbers must come from the run. (proof)
 - [ ] T16 `mcp/bones_mcp.py`: tools `validate_plan`, `simulate_plan`, `verify_journal`, `run_fuzz`, `contract_status` (which of R1-R21 have passing tests).
 - [ ] T17 Hooks per `docs/KIRO_HOOKS.md`; record how each helped or failed.
 - [ ] T18 Update `docs/CONTRACT.md`, `docs/REAL_VS_SIMULATED.md` and `docs/BUILD_LOG.md` from real results.
