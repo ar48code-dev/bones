@@ -6,7 +6,7 @@
 ## Provider port (from bones.commit)
 `stage(payload, key) -> ref` (`key` is the idempotency key), `commit(ref, amount) -> status`, `cancel(ref) -> status`, `refund(ref, amount) -> status`, `status(ref) -> status`. Identical to the port in `bones-runtime/design.md`.
 SimulatedProvider: in-memory ledger; states AUTHORIZED, CAPTURED, VOIDED, EXPIRED, REFUNDED; configurable windows; failure injection (timeout, error, duplicate delivery); idempotent by key.
-PayPalSandboxProvider (optional): Orders v2 `intent=AUTHORIZE`; capture and void through the Payments API on the authorization id; sandbox base URL only; credentials from `PAYPAL_CLIENT_ID` and `PAYPAL_CLIENT_SECRET` environment variables; requires a sandbox buyer approval step, so it is demo-only and off by default. Verify endpoints in PayPal's current documentation before coding.
+PayPalSandboxProvider (CUT for v1, kept as a design note): Orders v2 `intent=AUTHORIZE`; capture and void through the Payments API on the authorization id; sandbox base URL only; credentials from `PAYPAL_CLIENT_ID` and `PAYPAL_CLIENT_SECRET` environment variables; requires a sandbox buyer approval step, so it is demo-only and off by default. Verify endpoints in PayPal's current documentation before coding.
 
 ## API
 `POST /api/session`; `POST /api/policy` (create, signed); `POST /api/plan` `{intent, planner}`; `POST /api/plan/{id}/approve`; `POST /api/commit/{id}/cancel`; `POST /api/commit/{id}/capture-now`; `POST /api/commit/{id}/refund`; `GET /api/timeline`; `GET /api/receipt/{id}`; `POST /api/chaos` (inject provider failure); `GET /health`.

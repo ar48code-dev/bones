@@ -14,10 +14,12 @@ A reusable runtime ("BONES", folder `bones/`) that lets an AI agent *propose* ac
 6. Create the MCP server (`mcp/bones_mcp.py`) per spec task T16 and register it in `.kiro/settings/mcp.json`; check the current MCP docs for the right SDK and config. Use its tools yourself while building and say how it helped.
 7. Try a read-only custom agent ("Auditor") that reviews changes against `docs/CONTRACT.md` and `honesty.md`, and any relevant Kiro Powers. Report honestly, including "not useful".
 
-## Priorities (finish in this order; stop adding scope if time is short)
-- **P0 (must work perfectly):** `bones-runtime` T0-T9 and T15; ORBIT O1-O7; the hosted sandbox mode; the chaos proof (X1-X2).
-- **P1:** `bones-runtime` T10-T14, T16, T17; Second Chance B-1 to B-8; evil planner; attack panel and scorecard page (X3-X4).
-- **P2 / stretch:** local mode with signed policy (O8), diagnose view (O10), PayPal sandbox provider (B-9), voice (O13). Skip any stretch item that is not solid.
+## Priorities for the 7-day build (finish in this order; the per-spec `tasks.md` files carry the same tags)
+- **P0 (must work perfectly):** closed schema; scope enforcement (`fdwalk` baseline, `openat2` as an extra when available; both pass the same adversarial path tests); dry-run simulator parity; on-disk hash-chained journal; undo with conflict handling and E3 verification; crash recovery (random crash points plus exhaustive for plans up to 3 actions, labelled "against our disk model, not real hardware"); hosted ORBIT sandbox with caps, chaos button and evil planner; scorecard page from real runs; mutation testing with 5-8 planted bugs; README and the real-vs-simulated table.
+- **P1:** state root (one SHA-256 over the canonical manifest, no Merkle tree); plan linter with 3 rules; approval token bound to the plan hash (HMAC, single use); receipts with a chain and, if time allows, Ed25519 plus the standalone verifier; Second Chance with the simulated provider; signed policy (Ed25519); timeline; MCP server; hooks; attack panel.
+- **P2:** masking and consent for file contents; local mode with a signed scope policy; the Auditor custom agent.
+- **Cut (not built, not claimed):** adapter conformance kit, SQLite adapter, diagnose view, voice, PayPal sandbox provider, selective undo, second restore path.
+- **Checkpoint:** if Second Chance is not solid at the end of day 3, tell the owner; the project then switches to the Frankenstein category with one polished app.
 
 ## Non-negotiable rules (from `.kiro/steering/honesty.md`)
 Never fabricate results; every number comes from a real run with its command and seed. Never hard-code expected outputs. Label every simulated part in the UI ("Simulated provider"). No credentials in the repo (environment variables only). The hosted apps must work with no credentials. A captured payment is never called "undo"; it is a refund. Do not claim voice, screen reading, a desktop installer or real-money payments unless they truly work and are tested.

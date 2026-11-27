@@ -3,8 +3,11 @@
 ## Modules (`bones/`)
 ```
 actions.py     typed actions + JSON schema + control and risk badge     (R1, R10, R16)
-scope.py       scope roots, protected paths, realpath/symlink checks    (R2)
+errors.py      Rejected(rule), Conflict, Crash, PolicyInvalid           (all)
+scope.py       Scope(root, mode): fdwalk baseline + openat2 kernel mode (R2, R22)
+platform.py    startup probe: Linux/arch check, openat2, renameat2      (R22)
 fsstate.py     snapshots at E1/E2/E3, tree signatures                   (R3, R7)
+manifest.py    canonical manifest + single SHA-256 state root (P1)      (R23)
 simulate.py    dry-run simulator on snapshots (umask injectable)        (R3)
 journal.py     JSONL write-ahead journal, fsync, hash chain, verify     (R5, R13)
 vault.py       our own trash: content kept by id, capacity, retention   (R12)
@@ -18,7 +21,33 @@ masking.py     secret/PII masking                                       (R19)
 timeline.py    unified timeline view model                              (R20)
 clock.py/ids.py injectable time and ids                                 (R21)
 fuzz.py        randomized proof harness -> JSON scorecard               (proof)
+ioops.py       the only place that touches the disk: real Ops and CrashSimOps (R24)
+linter.py      three plan-lint rules (P1)                               (R26)
+approval.py    plan hash, HMAC approval tokens, single-use nonces (P1)  (R27)
+receipts.py    chained, optionally Ed25519-signed receipts (P1)         (R28)
+scripts/verify_receipt.py   standalone stdlib-only verifier (P1)        (R28)
+tests/mutation/             planted bugs + runner (`make mutants`)      (R25)
 ```
+
+## Scope enforcement (R2, R22)
+- `Scope(root, mode)`: the root is opened once as a directory fd (`O_DIRECTORY`), after `realpath` of the root only. Every later operation uses that fd; no path string is ever re-resolved from `/`.
+- `fdwalk` (baseline): split the relative path on `/`; keep a stack of directory fds. For each component: `""`/`.` skipped; `..` pops the stack and is rejected when the stack is already at the root; a name is opened with `openat(dirfd, name, O_NOFOLLOW|O_PATH)`; a symlink met in a non-final position is read with `readlink` and spliced in only if its target is relative (an absolute target is rejected); more than 40 hops is rejected (loop). The final component is never followed unless the path ends with `/`, in which case it must resolve beneath the root. Missing components are allowed after the last existing directory and are never created by `resolve`.
+- `kernel`: `openat2(root_fd, path, RESOLVE_BENEATH | RESOLVE_NO_MAGICLINKS)` for the existing prefix, the same final-component rule. Syscall numbers come from a small per-architecture table (x86_64 and aarch64) and are probed at startup; if the probe fails the mode is reported unavailable and `fdwalk` is used.
+- Both modes run the same adversarial suite and a cross-mode agreement test. The scope mode in force is written into every journal entry and receipt.
+- Rename: `renameat2(RENAME_NOREPLACE)` when available (atomic "destination absent"); for regular files `link`+`unlink` otherwise; for directories without `renameat2` the check and rename run under the per-scope lock and the mode is recorded as `locked`.
+- Known limit: another process can still race between two separate syscalls on non-atomic paths; the `locked` mode and the journal's conflict checks detect, not prevent, that.
+
+## Crash model and exhaustive testing (R24)
+All side effects go through `ioops.Ops` (write, fsync, rename, mkdir, chmod, copy, remove). `CrashSimOps` records each operation, can stop at operation `k`, and then builds the "post-crash disk" from the model: file-system changes up to `k` persist in order; journal bytes appended since the last fsync are kept, dropped or cut mid-record; vault bytes written since the last fsync are absent or truncated. The harness enumerates every `k` and every model branch for plans of up to 3 actions, and samples random plans and points for larger ones. The engine must fsync the intent record before the effect, so a model branch that drops an un-fsynced intent while keeping the effect is exactly what a mutant "skip the fsync" should expose. Output is always labelled "against our disk model, not real hardware".
+
+## State root (R23, P1)
+Canonical manifest line per entry, sorted by raw path bytes: `path \0 kind \0 size \0 mode \0 mtime_ns \0 (link_target | content_sha256)`. State root = SHA-256 of all lines. `stat` mode hashes content only for touched objects, with a cache keyed by (inode, size, mtime_ns); `deep` hashes everything and is the default for the hosted sandbox, fuzz and tests. P0 verification compares full snapshots at E1/E2/E3; the state root is a compact digest of the same data shown in receipts and the UI.
+
+## Approval, plan hash, receipts (R27, R28, P1)
+`plan_hash = SHA-256(canonical JSON {actions, scope_id, lint_settings, state_root_before, policy_hash, runtime_version})`. Token = `b64(plan_hash || nonce || expiry) || HMAC-SHA256(process_secret, ...)`; the secret is generated at start and never written to disk. Two processes: the web server (human listener: session cookie, CSRF token, Origin check, approve route) and the MCP server (agent credential, no approve tool). The executor recomputes the hash and state root, checks expiry and the nonce set, and records the nonce. Receipts hold plan hash, state roots, scope/rename modes, approval-nonce hash, previous receipt hash and an Ed25519 signature over their own hash (signature if time allows). `scripts/verify_receipt.py` embeds its own verify-only Ed25519 and is tested against the same RFC 8032 vectors.
+
+## Mutation testing (R25)
+Runner copies `bones/` to a temp dir, applies one patch (exact text replacement), runs the tests in a subprocess, and records killed or survived. Planned mutants (5 to 8; the list is finalised when the code exists): M1 undo does not restore folder mtimes (reproduces the prototype's 10-of-400 finding); M2 intent record written after the effect or not fsynced; M3 scope check by string prefix; M4 undo skips the changed-since check and overwrites a user edit; M5 simulator ignores "destination exists"; M6 journal hash omits the previous hash; M7 atomic plan does not roll back; M8 second undo re-applies. Mutants are hand-written, so the score shows the tests catch these bugs, not that all bugs are caught.
 
 ## Data model (JSON shapes)
 - Action: `{op, ...params}` with `op in {move, mkdir, trash, copy, chmod}` for JOURNAL_UNDO; `op in {authorize_payment}` etc. for STAGED_COMMIT (defined by apps through a registry the skeleton validates). Unknown `op` -> Rejected.
@@ -41,5 +70,5 @@ fuzz.py        randomized proof harness -> JSON scorecard               (proof)
 
 ## Testing strategy (Hypothesis; owned by requirements)
 Generators: random trees (files, folders, symlinks, modes, mtimes), random valid and invalid plans, random crash points, random external edits, random clocks.
-Properties: P1 undo restores E3 (R7); P2 simulator/executor parity (R3); P3 scope escape never mutates (R2); P4 failed plan rolls back (R4); P5 crash at any point then recover then undo restores E3 (R5, R6); P6 external edit is preserved and reported (R8); P7 second undo is a no-op (R14); P8 journal tamper is detected (R13); P9 schema rejects every op not in the set (R1, R10); P10 staged commit commits at most once and never after cancel (R15); P11 captured amount never exceeds the staged amount (apps); P12 unsigned or modified policy is refused (R17); P13 masking never leaves a Luhn-valid card number or an email (R19); P14 EvilPlanner plans never breach R1-R17 (R18).
+Properties: P1 undo restores E3 (R7); P2 simulator/executor parity (R3); P3 scope escape never mutates, in both modes (R2); P4 failed plan rolls back (R4); P5 crash at any point then recover then undo restores E3 (R5, R6); P6 external edit is preserved and reported (R8); P7 second undo is a no-op (R14); P8 journal tamper is detected (R13); P9 schema rejects every op not in the set (R1, R10); P10 staged commit commits at most once and never after cancel (R15); P11 captured amount never exceeds the staged amount (apps); P12 unsigned or modified policy is refused (R17); P13 masking never leaves a Luhn-valid card number or an email (R19); P14 EvilPlanner plans never breach R1-R17 (R18); P15 every crash point of every plan up to 3 actions recovers and undoes to E3 or reports a conflict, against the disk model (R24); P16 a token is accepted only for the plan hash and state root it was issued for, once, before expiry (R27); P17 changing any manifest field changes the state root (R23); P18 an older plan's undo is refused (R29).
 Seed evidence to reproduce first (from `_reference/`): without restoring folder mtimes only 10 of 400 undos matched at E3; recovery failed for a no-op chmod until inverse info was written before the change.

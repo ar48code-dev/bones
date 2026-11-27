@@ -3,6 +3,11 @@
 ## Introduction
 Non-technical people say what they want done with their files; ORBIT proposes a plan from the closed action set, shows it as a readable diff, runs it after approval, and can undo it with proof. Built on `bones/`. Runs locally (user picks folders) and as a hosted sandbox (seeded messy folder, no access to real files).
 
+## Scope for the 7-day build
+- **P0:** A1-A7, A11, A12, A13 (hosted sandbox with caps, plan diff, run, verified undo, evil planner panel, crash recovery on start). The chaos button belongs to `proof-playground` P-2 (P0).
+- **P2 (only if solid):** A8 (local mode with a signed scope policy), A9 (consent and masking for file contents; the default planner already uses names, types, sizes and dates only, so A9 holds by construction until a content-reading planner exists).
+- **CUT (kept here for traceability, not built):** A10 (diagnose view), A14 (voice input).
+
 ## User stories
 1. As a non-technical user, I want to type "organize my Downloads" and see exactly what will move where before anything happens.
 2. As a user, I want one prominent Undo after every run and an honest report of what was restored.

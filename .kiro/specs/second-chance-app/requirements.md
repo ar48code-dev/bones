@@ -4,6 +4,10 @@
 Same skeleton, different domain. A payment cannot be undone once captured, so Second Chance *stages* it: authorize now, hold for a cancel window, then capture, or void before capture. It must be honest that a captured payment can only be refunded, which is a compensating action and not an undo.
 Provider facts (checked against PayPal's documentation; re-verify before relying on them): Orders v2 supports an AUTHORIZE intent; an authorization can be captured later or voided; authorizations stay valid for a long period (documented as 29 days) with a shorter honor period (documented as 3 days); after capture the reversal is a refund; fees may apply in some markets; in the sandbox flow the buyer must approve the order first.
 
+## Scope for the 7-day build
+- **P1:** B1-B8, B10-B12 with the SimulatedProvider only. **Checkpoint:** if this app is not solid at the end of day 3, the owner is told and the project switches to the Frankenstein category with one polished app (ORBIT).
+- **CUT:** the PayPalSandboxProvider part of B9 (the SimulatedProvider requirement of B9 stays).
+
 ## User stories
 1. As a user, I want to say "pay Acme $40 for invoice 123, hold it for a few minutes" and see exactly what will happen.
 2. As a user, I want a countdown with a Cancel button before money is captured.
