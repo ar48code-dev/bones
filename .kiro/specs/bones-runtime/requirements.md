@@ -7,6 +7,7 @@ A reusable, model-agnostic runtime that lets an AI agent *propose* actions while
 - **P0 (must work perfectly):** R1-R14, R16, R18, R21, R22, R24, R25, R29.
 - **P1:** R15, R17, R20, R23, R26, R27, R28.
 - **P2:** R19.
+- **Build tooling (not an R-requirement), P0:** the Kiro hooks in `docs/KIRO_HOOKS.md` (task T17), created early: shell guard and secret scan first, the Stop-hook build-log entry from day one, the test-running hooks once tests exist.
 - **Cut (not built, not claimed):** adapter conformance kit, SQLite adapter, selective undo, second restore path (snapshot fallback), Merkle tree.
 - **Checkpoint:** if Second Chance (R15 and `second-chance-app`) is not solid at the end of day 3, report it and switch to the Frankenstein category with one polished app.
 
