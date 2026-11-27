@@ -5,7 +5,7 @@ inclusion: always
 ```
 bones/                reusable skeleton (no imports from apps/)
 apps/orbit/           application 1 (own folder, own README, own server + static UI)
-apps/second-chance/   application 2 (own folder, own README, own server + static UI)
+apps/second_chance/   application 2 (own folder, own README, own server + static UI; underscore so it is an importable Python package)
 mcp/                  MCP server that exposes the verifier to Kiro itself
 tests/{unit,properties,e2e}
 scripts/hooks/        hook scripts used by Kiro agent hooks

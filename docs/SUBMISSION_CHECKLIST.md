@@ -1,6 +1,6 @@
 # Submission checklist (from the official Kiroween 2026 rules; re-read them before submitting)
 - [ ] Deadline: Dec 4, 2026, 2:00 PM Pacific (3:30 AM IST Dec 5). Aim to submit a day early.
-- [ ] Category: Skeleton Crew. Two applications in two separate folders (`apps/orbit`, `apps/second-chance`) + the skeleton (`bones/`).
+- [ ] Category: Skeleton Crew. Two applications in two separate folders (`apps/orbit`, `apps/second_chance`) + the skeleton (`bones/`).
 - [ ] Public GitHub repo, open-source license visible on the repo page (LICENSE: replace [YOUR NAME]).
 - [ ] `/.kiro` at the root and NOT in `.gitignore` (steering, specs, settings).
 - [ ] New work only (created after Oct 30); `_reference/` disclosed in README and write-up.

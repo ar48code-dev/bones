@@ -1,7 +1,7 @@
 # Design: Second Chance
 
 ## Layout
-`apps/second-chance/server.py` (FastAPI), `static/`, `providers/simulated.py`, `providers/paypal_sandbox.py`, `planner.py` (payment intent parser: rule-based; optional model behind the Planner interface), `README.md`.
+`apps/second_chance/server.py` (FastAPI), `static/`, `providers/simulated.py`, `providers/paypal_sandbox.py`, `planner.py` (payment intent parser: rule-based; optional model behind the Planner interface), `README.md`.
 
 ## Provider port (from bones.commit)
 `stage(payload, idempotency_key) -> ref`, `commit(ref, amount) -> status`, `cancel(ref) -> status`, `refund(ref, amount) -> status`, `status(ref) -> status`.

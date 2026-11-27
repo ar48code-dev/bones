@@ -13,7 +13,7 @@ inclusion: always
 
 **Skeleton (`bones/`)**: the reusable runtime: typed actions, validator, dry-run simulator, journal, vault, undo, staged commits, signed policy, masking, planners, timeline.
 **App A (`apps/orbit/`)**: organizes files from plain-English goals. Plan shown as a diff, approve, run, verified undo.
-**App B (`apps/second-chance/`)**: payments with a cancel window. Simulated provider by default; optional PayPal sandbox provider.
+**App B (`apps/second_chance/`)**: payments with a cancel window. Simulated provider by default; optional PayPal sandbox provider.
 **Proof (`bones/fuzz.py` + playground)**: judges can try to break it: chaos mode, escape attempts, an "evil planner".
 
 Audience: non-technical people who fear AI touching their files or money; judges who will click the hosted URL.
