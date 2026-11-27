@@ -1,7 +1,7 @@
 # Tasks: BONES runtime (do in order; run `make test` after each; log findings in docs/BUILD_LOG.md)
 
 - [ ] T0 Build the runtime FROM SCRATCH in this workspace from the requirements and design. `_reference/` is design reference only: read it to understand the contract and findings, never copy code from it. First write the failing regression test for the scope-escape bug in `docs/KNOWN_SEED_ISSUES.md`. (R2-R9)
-- [ ] T1 `actions.py`: typed actions, JSON schema, reversibility classes; reject unknown ops/fields. Property P9. (R1, R10, R16)
+- [ ] T1 `actions.py`: typed actions, JSON schema, control (primary) and risk badge per action; reject unknown ops/fields. Property P9. (R1, R10, R16)
 - [ ] T2 `scope.py`: roots, protected paths, realpath and symlink checks. Property P3. (R2)
 - [ ] T3 `fsstate.py` + `simulate.py`: E1-E3 snapshots, simulator with umask injection. Property P2. (R3)
 - [ ] T4 `journal.py`: JSONL, fsync, hash chain, `verify_journal`. Property P8. (R5, R13)

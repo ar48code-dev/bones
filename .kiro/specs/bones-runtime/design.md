@@ -2,7 +2,7 @@
 
 ## Modules (`bones/`)
 ```
-actions.py     typed actions + JSON schema + reversibility classes      (R1, R10, R16)
+actions.py     typed actions + JSON schema + control and risk badge     (R1, R10, R16)
 scope.py       scope roots, protected paths, realpath/symlink checks    (R2)
 fsstate.py     snapshots at E1/E2/E3, tree signatures                   (R3, R7)
 simulate.py    dry-run simulator on snapshots (umask injectable)        (R3)
