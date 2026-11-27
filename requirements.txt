@@ -1,0 +1,9 @@
+fastapi>=0.110
+uvicorn>=0.29
+pydantic>=2
+httpx>=0.27
+pytest>=8
+hypothesis>=6
+jsonschema>=4
+# optional, for the MCP server in mcp/ (check the current package name and API in Kiro's MCP docs):
+# mcp

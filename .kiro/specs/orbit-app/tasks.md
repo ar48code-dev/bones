@@ -1,0 +1,16 @@
+# Tasks: ORBIT (needs bones-runtime T1-T9 and T12-T14)
+
+- [ ] O1 `seedgen.py`: deterministic messy-folder generator (seeded). (A7)
+- [ ] O2 Server skeleton, sessions, health, per-session sandbox with caps and cleanup. (A7)
+- [ ] O3 `/api/plan` with RuleBasedOrganizer; unsupported goals return a clear refusal. (A1, A2)
+- [ ] O4 Plan summary + edit endpoint (remove, reorder). (A3)
+- [ ] O5 Run with progress events, receipt, "What just happened". (A4)
+- [ ] O6 Undo endpoint with E3 verification and conflict report. (A5, A6)
+- [ ] O7 Front end: trust-model welcome, workspace, diff view, risk badges, timeline, undo button, keyboard and screen-reader support. (A1-A5, A12)
+- [ ] O8 Local mode: folder selection, signed scope policy, protected paths. (A8)
+- [ ] O9 Masking and consent for any content read. (A9)
+- [ ] O10 Diagnose view (psutil-free where possible; read /proc and shutil) with evidence-based text. (A10)
+- [ ] O11 Evil planner panel. (A11)
+- [ ] O12 Crash recovery on start. (A13)
+- [ ] O13 Optional voice input with text fallback (stretch; skip if not solid). (A14)
+- [ ] O14 README for this app, Dockerfile, deploy, link in docs/REAL_VS_SIMULATED.md.

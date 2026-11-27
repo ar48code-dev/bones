@@ -1,0 +1,15 @@
+# Submission checklist (from the official Kiroween 2026 rules; re-read them before submitting)
+- [ ] Deadline: Dec 4, 2026, 2:00 PM Pacific (3:30 AM IST Dec 5). Aim to submit a day early.
+- [ ] Category: Skeleton Crew. Two applications in two separate folders (`apps/orbit`, `apps/second-chance`) + the skeleton (`bones/`).
+- [ ] Public GitHub repo, open-source license visible on the repo page (LICENSE: replace [YOUR NAME]).
+- [ ] `/.kiro` at the root and NOT in `.gitignore` (steering, specs, settings).
+- [ ] New work only (created after Oct 30); `_reference/` disclosed in README and write-up.
+- [ ] Hosted URL(s) for the apps, free and unrestricted for judges until Jan 29, 2027; works with no credentials; any test login given only in the designated field.
+- [ ] Project installs and runs from a fresh clone using the README; `make test` passes; works as the video and text describe.
+- [ ] Video under 3 minutes, YouTube, shows the project running on the device it was built for; no copyrighted music.
+- [ ] Text description; Kiro write-up covering the eight areas (docs/KIRO_WRITEUP_OUTLINE.md).
+- [ ] No secrets in the repo (run `python scripts/hooks/secret_scan.py $(git ls-files)`).
+- [ ] README: what is real vs simulated (docs/REAL_VS_SIMULATED.md), limits (CONTRACT section 10), numbers with seed and commit.
+- [ ] Kiro credits: request deadline Dec 1 noon Pacific; credits expire Dec 31.
+- [ ] Bonuses (optional): blog post (own words, mention Kiroween), social post (own words, hashtag per the rules page), Kiro Crew app (separate repo, only if you really build one). Student, Startup and Ghost-of-Kiroween prizes only if you truly qualify.
+- [ ] Re-test the hosted URLs the day you submit and the day after.

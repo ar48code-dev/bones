@@ -1,0 +1,21 @@
+# Tasks: BONES runtime (do in order; run `make test` after each; log findings in docs/BUILD_LOG.md)
+
+- [ ] T0 Build the runtime FROM SCRATCH in this workspace from the requirements and design. `_reference/` is design reference only: read it to understand the contract and findings, never copy code from it. First write the failing regression test for the scope-escape bug in `docs/KNOWN_SEED_ISSUES.md`. (R2-R9)
+- [ ] T1 `actions.py`: typed actions, JSON schema, reversibility classes; reject unknown ops/fields. Property P9. (R1, R10, R16)
+- [ ] T2 `scope.py`: roots, protected paths, realpath and symlink checks. Property P3. (R2)
+- [ ] T3 `fsstate.py` + `simulate.py`: E1-E3 snapshots, simulator with umask injection. Property P2. (R3)
+- [ ] T4 `journal.py`: JSONL, fsync, hash chain, `verify_journal`. Property P8. (R5, R13)
+- [ ] T5 `vault.py`: content-kept trash, capacity check, retention setting. (R12)
+- [ ] T6 `engine.py`: apply/undo with conflict policy and folder-mtime restore. Properties P1, P6, P7. (R4-R9, R14)
+- [ ] T7 Crash recovery incl. orphaned half-written vault copies. Property P5. (R6)
+- [ ] T8 Atomic plans. Property P4. (R4)
+- [ ] T9 `summary.py`: grouped summaries and confirmation thresholds. (R11)
+- [ ] T10 `commit.py`: StagedCommit state machine, injectable clock, provider port, idempotency. Property P10. (R15, R21)
+- [ ] T11 `policy.py`: signed policy. Property P12. (R17)
+- [ ] T12 `planners.py`: Planner interface, RuleBasedOrganizer (by type and date), EvilPlanner. Property P14. (R18)
+- [ ] T13 `masking.py`. Property P13. (R19)
+- [ ] T14 `timeline.py`. (R20)
+- [ ] T15 `fuzz.py` CLI: `python -m bones.fuzz --trials N --seed S` -> JSON scorecard (E1/E2/E3 counts, recovery, conflicts, escapes, parity, commit invariants). Numbers must come from the run. (proof)
+- [ ] T16 `mcp/bones_mcp.py`: tools `validate_plan`, `simulate_plan`, `verify_journal`, `run_fuzz`, `contract_status` (which of R1-R21 have passing tests).
+- [ ] T17 Hooks per `docs/KIRO_HOOKS.md`; record how each helped or failed.
+- [ ] T18 Update `docs/CONTRACT.md`, `docs/REAL_VS_SIMULATED.md` and `docs/BUILD_LOG.md` from real results.

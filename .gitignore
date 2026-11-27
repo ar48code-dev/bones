@@ -1,0 +1,16 @@
+# NEVER ignore .kiro/ (the hackathon requires it in the repo)
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.hypothesis/
+node_modules/
+.env
+.env.*
+*.key
+/sandbox_tmp/
+.DS_Store
+
+# earlier prototype: design reference only, not shipped (see README)
+/_reference/
