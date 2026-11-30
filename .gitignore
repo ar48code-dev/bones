@@ -1,5 +1,6 @@
 # NEVER ignore .kiro/ (the hackathon requires it in the repo)
 .venv/
+.venv311/
 venv/
 __pycache__/
 *.pyc
