@@ -4,7 +4,7 @@ TRIALS ?= 300
 test:           ## all tests
 	python -m pytest -q tests
 props:          ## property-based tests only (fast profile)
-	python -m pytest -q tests/properties
+	python -m pytest -q tests/properties --hypothesis-profile=fast
 fuzz:           ## randomized proof run on the real engine; override with `make fuzz SEED=7 TRIALS=1000`
 	python -m bones.fuzz --trials $(TRIALS) --seed $(SEED) --out docs/scorecard.json
 orbit:          ## local ORBIT app on http://127.0.0.1:8000
