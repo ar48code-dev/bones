@@ -1,0 +1,17 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "BONES core tests on save",
+      "trigger": "PostFileSave",
+      "action": {
+        "type": "command",
+        "command": "sh scripts/hooks/run_core_tests.sh"
+      },
+      "description": "After saving runtime code, run the unit and property tests (quiet, stops at the first failure). Uses .venv when present.",
+      "matcher": "bones/**/*.py",
+      "timeout": 120,
+      "enabled": true
+    }
+  ]
+}

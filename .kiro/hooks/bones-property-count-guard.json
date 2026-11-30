@@ -1,0 +1,17 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "BONES property-count guard",
+      "trigger": "PostFileSave",
+      "action": {
+        "type": "command",
+        "command": "python3 scripts/hooks/check_properties.py"
+      },
+      "description": "After saving a property test, fail if the number of property tests dropped below the baseline in tests/properties/.baseline.json (honesty rule 4). Exit 1 = dropped.",
+      "matcher": "tests/properties/**",
+      "timeout": 30,
+      "enabled": true
+    }
+  ]
+}

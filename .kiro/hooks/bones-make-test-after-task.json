@@ -1,0 +1,16 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "BONES make test after task",
+      "trigger": "PostTaskExec",
+      "action": {
+        "type": "command",
+        "command": "PATH=.venv/bin:$PATH make test"
+      },
+      "description": "After each spec task finishes, run the whole suite (`make test`, with the project's venv first on PATH).",
+      "timeout": 300,
+      "enabled": true
+    }
+  ]
+}
