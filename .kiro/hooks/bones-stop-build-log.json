@@ -1,0 +1,15 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "BONES build log on Stop",
+      "trigger": "Stop",
+      "action": {
+        "type": "askAgent",
+        "prompt": "Append a dated entry to docs/BUILD_LOG.md: tasks completed, tests run with real results, bugs found, which Kiro features and models were used. Facts only."
+      },
+      "description": "At the end of each agent turn, ask Kiro to record facts in docs/BUILD_LOG.md (evidence for the write-up).",
+      "enabled": true
+    }
+  ]
+}

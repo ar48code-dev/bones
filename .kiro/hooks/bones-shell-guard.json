@@ -1,0 +1,17 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "BONES shell guard",
+      "trigger": "PreToolUse",
+      "action": {
+        "type": "command",
+        "command": "python3 scripts/hooks/pretool_shell_guard.py"
+      },
+      "description": "Blocks destructive shell commands (rm -rf /, sudo, curl-pipe-sh, force push) before they run. Exit 2 = deny.",
+      "matcher": "execute_bash|executeBash|shell|bash",
+      "timeout": 10,
+      "enabled": true
+    }
+  ]
+}
