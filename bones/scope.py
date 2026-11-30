@@ -42,6 +42,8 @@ from .platform import kernel_mode_available
 __all__ = ["Scope", "ScopedPath", "kernel_mode_available", "MAX_SYMLINK_HOPS"]
 
 MAX_SYMLINK_HOPS = 40
+PATH_MAX = 4096  # Linux
+NAME_MAX = 255   # bytes in one component, Linux
 MODES = ("fdwalk", "kernel")
 _OPEN_PATH = os.O_PATH | os.O_NOFOLLOW | os.O_CLOEXEC
 
@@ -65,10 +67,15 @@ def _parse(path: object) -> tuple[list[str], bool]:
     if path.startswith("/"):
         raise Rejected("R2.absolute_path", "paths must be relative to the scope root")
     try:
-        os.fsencode(path)
+        encoded = os.fsencode(path)
     except UnicodeEncodeError:
         raise Rejected("R2.bad_encoding", "the path cannot be encoded as a file name") from None
+    if len(encoded) >= PATH_MAX:  # the kernel refuses these in kernel mode; make both modes say the same
+        raise Rejected("R2.path_too_long", f"a path must be shorter than {PATH_MAX} bytes")
     raw = path.split("/")
+    for part in raw:  # the kernel refuses an over-long name even after a component that does not exist; so do we
+        if len(os.fsencode(part)) > NAME_MAX:
+            raise Rejected("R2.name_too_long", f"a name is longer than {NAME_MAX} bytes")
     follow_final = path.endswith("/") or raw[-1] == "."
     return [c for c in raw if c not in ("", ".")], follow_final
 
@@ -166,6 +173,8 @@ class Scope:
                         missing.append(name)
                     continue
                 if name == "..":
+                    if not os.access(".", os.X_OK, dir_fd=dir_fds[-1]):  # the kernel needs search permission for ".." too
+                        raise Rejected("R2.permission_denied", "a folder on the path cannot be searched")
                     if not names:
                         raise Rejected("R2.escapes_scope", "'..' would climb above the scope root")
                     os.close(dir_fds.pop())

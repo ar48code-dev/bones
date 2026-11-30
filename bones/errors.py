@@ -16,15 +16,17 @@ class BonesError(Exception):
 class Rejected(BonesError):
     """Refused before any change. `.rule` is a short non-empty identifier such as "R2.escapes_scope"."""
 
-    def __init__(self, rule: str, message: str = "") -> None:
+    def __init__(self, rule: str, message: str = "", step: int | None = None) -> None:
         if not isinstance(rule, str) or not rule.strip():
             raise ValueError("Rejected needs a non-empty rule name")
         self.rule = rule
         self.message = message
-        super().__init__(f"[{rule}] {message}" if message else rule)
+        self.step = step  # index of the plan step that was refused, when known
+        where = f" (step {step})" if step is not None else ""
+        super().__init__(f"[{rule}]{where} {message}" if message else f"{rule}{where}")
 
-    def __reduce__(self):  # keeps rule and message across pickling (multiprocessing, Hypothesis)
-        return (type(self), (self.rule, self.message))
+    def __reduce__(self):  # keeps rule, message and step across pickling (multiprocessing, Hypothesis)
+        return (type(self), (self.rule, self.message, self.step))
 
 
 class Conflict(BonesError):

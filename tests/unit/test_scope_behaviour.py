@@ -158,6 +158,19 @@ def test_very_long_names_are_rejected_with_a_rule(layout, mode):
 
 
 @pytest.mark.parametrize("mode", MODES)
+def test_paths_of_4096_bytes_or_more_are_rejected_the_same_way_in_both_modes(layout, mode):
+    # 4095 bytes made of short components passes the length rule (and is simply a missing destination)
+    ok = "/".join(["ab"] * 1365)  # 1365 * 2 + 1364 = 4094 bytes
+    assert len(ok.encode()) < 4096
+    assert not check(layout, mode, ok).exists
+    for too_long in ("/".join(["ab"] * 1366), "d/" * 2048, "\u00e9" * 2048):  # 4097, 4096 and 4096 bytes
+        assert len(too_long.encode()) >= 4096
+        with pytest.raises(Rejected) as excinfo:
+            check(layout, mode, too_long)
+        assert excinfo.value.rule == "R2.path_too_long"
+
+
+@pytest.mark.parametrize("mode", MODES)
 def test_symlink_hop_limit(layout, mode):
     for i in range(45):
         os.symlink(f"hop{i + 1}", layout.root / f"hop{i}")
