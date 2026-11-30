@@ -1,3 +1,5 @@
+]633;E;printf '> **Superseded in part on 2026-11-30:** Second Chance is cut, the Python floor is 3.10, and the task order and priorities now live in `docs/PLAN.md` and `.kiro/specs/bones-runtime/tasks.md`. Treat anything below about Second Chance, STAGED_COMMIT apps or the day-3 checkpoint as history.\\n\\n';6759a315-8242-4751-8a55-466764d89caa]633;C> **Superseded in part on 2026-11-30:** Second Chance is cut, the Python floor is 3.10, and the task order and priorities now live in `docs/PLAN.md` and `.kiro/specs/bones-runtime/tasks.md`. Treat anything below about Second Chance, STAGED_COMMIT apps or the day-3 checkpoint as history.
+
 # PASTE THIS INTO KIRO (after opening this folder as the workspace)
 
 You are building a Kiroween 2026 entry in the **Skeleton Crew** category. Read everything below, then read `.kiro/steering/*` and `.kiro/specs/*` (four specs, each with requirements.md, design.md, tasks.md), `docs/CONTRACT.md`, and `_reference/`.

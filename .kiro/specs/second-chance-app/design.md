@@ -1,3 +1,5 @@
+> **CUT on 2026-11-30 (owner decision).** Second Chance is not built and not claimed. This file is kept as design history. See `docs/PLAN.md`.
+
 # Design: Second Chance
 
 ## Layout

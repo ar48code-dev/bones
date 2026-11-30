@@ -1,3 +1,5 @@
+> **CUT on 2026-11-30 (owner decision).** Second Chance is not built and not claimed. This file is kept as design history. See `docs/PLAN.md`.
+
 # Tasks: Second Chance (needs bones-runtime T10, T11, T11a, T12, T14)
 Priority: all [P1] except the cut item. Checkpoint at the end of day 3: if not solid, tell the owner and switch to Frankenstein with one polished app.
 

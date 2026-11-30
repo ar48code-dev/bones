@@ -1,4 +1,5 @@
 # Handoff: from the Kiro Web session to the local Kiro IDE
+> **Superseded in part on 2026-11-30 (owner decisions, see `docs/PLAN.md` and `docs/BUILD_LOG.md`):** T0, T1, T2 and T17 are done. Python floor is 3.10. Second Chance is CUT (sections 4 items 7-8 and the day-3 checkpoint no longer apply); ORBIT is the single app. T7b is conditional. The "third app" idea is dropped. Journal tail truncation is a documented limit. The rest of this file is the state as of the Web export.
 
 Written 2026-11-27 at the end of the Kiro Web session. Nothing was built beyond specs, docs, hook scripts and one set of failing tests. No runtime code (`bones/`), no apps, no MCP server exists yet. The Kiro Web sandbox could not reach PyPI (proxy 403 on the package index), so Hypothesis, jsonschema, FastAPI, uvicorn and httpx could not be installed there. The build continues in the local Kiro IDE.
 
@@ -45,7 +46,7 @@ The last commit after these is the one that adds this file.
 ## 3. Environment facts
 - Web sandbox: Python 3.11.15, Linux 6.1 on x86_64. Probed there: `openat2` with RESOLVE_BENEATH works (it rejected `..` and a symlink pointing up with EXDEV); `renameat2` with RENAME_NOREPLACE works (EEXIST onto an existing file). Only `pytest 9.1.1` was installed; `pip install` failed with `ProxyError ... Tunnel connection failed: 403 Forbidden`.
 - The IDE machine will differ: re-probe. The guarantees are Linux-only (R22). If the IDE runs on Windows or macOS, use WSL2 or a dev container; on those systems the scope tests skip and the runtime must refuse to start.
-- Python 3.11+ everywhere (no 3.12-only features). `bones/` is standard library only, plus `jsonschema`. Apps use FastAPI and uvicorn and a no-build front end.
+- Python floor 3.10 (changed 2026-11-30 from "3.11+"); tests on 3.10 and 3.11; Dockerfile on 3.11; no feature newer than 3.10. `bones/` is standard library only, plus `jsonschema`. Apps use FastAPI and uvicorn and a no-build front end.
 
 ## 4. Next tasks, in order
 Source of truth: the `tasks.md` of each spec. Do one task at a time, run `make test`, append to `docs/BUILD_LOG.md`, commit.
@@ -82,7 +83,7 @@ Source of truth: the `tasks.md` of each spec. Do one task at a time, run `make t
 ## 7. First commands to run in the IDE
 Run from the repository root.
 ```
-python3 --version                       # expect 3.11 or newer
+python3 --version                       # expect 3.10 or newer
 python3 -m venv .venv
 source .venv/bin/activate               # on Windows: .venv\Scripts\activate (but use WSL2 or Linux, see section 3)
 pip install -r requirements.txt         # must succeed; if it cannot, stop and fix the environment first

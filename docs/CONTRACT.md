@@ -92,3 +92,7 @@ Each criterion becomes a property-based test (random trees, random plans, inject
 
 ## 10. Outside the guarantee (write these in the submission)
 Concurrent changes by other programs during a plan; another user or process writing into the folder; cross-filesystem moves; case-insensitive or normalizing filesystems (macOS, Windows); hard links, extended attributes, ACLs, ownership; very large files and vault space; removable media; sandboxed packages that cannot reach the files. Voice, screen capture and desktop packaging are not part of this contract and were not tested.
+
+**Journal truncation (added 2026-11-30).** The journal is hash-chained, so `verify_journal` detects a modified, reordered or removed-from-the-middle entry. It cannot detect that the LAST entries were cut off, because the shortened chain is still a valid chain. Detecting that needs the head hash or entry count stored somewhere else (planned with T23 receipts, only if time remains). Until then, tail truncation is outside the guarantee. Anyone who can write the journal file can also rewrite the whole chain; the journal is tamper-evident against accidental damage and naive edits, not tamper-proof against the machine's own user.
+
+**Not built (2026-11-30).** Second Chance and the STAGED_COMMIT control (R15) are cut: the control exists in the vocabulary, nothing implements it. The exhaustive crash-point tests (R24, task T7b) are built only if time remains; the README says which.

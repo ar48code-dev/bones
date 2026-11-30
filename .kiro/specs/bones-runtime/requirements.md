@@ -4,12 +4,16 @@
 A reusable, model-agnostic runtime that lets an AI agent *propose* actions while code *decides*, *records* and *reverses* them. Source of truth for equivalence levels E1-E3 and the guarantees: `docs/CONTRACT.md`. Seed code with tested behavior: `_reference/` (disclosed pre-existing work).
 
 ## Scope for the 7-day build (replaces the earlier P0/P1/P2 list in KIRO_MASTER_PROMPT.md)
-- **P0 (must work perfectly):** R1-R14, R16, R18, R21, R22, R24, R25, R29.
-- **P1:** R15, R17, R20, R23, R26, R27, R28.
+- **P0 (must work perfectly):** R1-R14, R16, R18, R21, R22, R24 (random crash points; the exhaustive part is conditional, see below), R25, R29.
+- **P1:** R17, R20, R23, R26, R27, R28.
 - **P2:** R19.
+- **Cut on 2026-11-30 (owner decision; not built, not claimed):** R15 (staged commit) together with the Second Chance app and its provider port. The STAGED_COMMIT control stays in the closed enum of R16, but no action uses it in this build. R20's timeline covers executed, undone, blocked and failed items only.
+- **Conditional:** the exhaustive crash-point part of R24 (every crash point of every plan of up to 3 actions, task T7b) is built only after T7 is green and only if time remains. If it is not built, say so in `docs/CONTRACT.md` and the README.
+- **Known limit of R13:** a hash chain cannot detect removal of the LAST entries (the shortened chain is still valid). `verify_journal` detects a modified, removed (from the middle) or reordered entry. Detecting tail truncation needs the head hash or entry count stored elsewhere (receipt or state file); that anchor is added with T23 if time remains, otherwise it is a documented limit (`docs/CONTRACT.md` section 10, `docs/REAL_VS_SIMULATED.md`).
+- **Python floor:** 3.10 (decision of 2026-11-30); tests run on 3.10 and 3.11; Dockerfile uses 3.11.
 - **Build tooling (not an R-requirement), P0:** the Kiro hooks in `docs/KIRO_HOOKS.md` (task T17), created early: shell guard and secret scan first, the Stop-hook build-log entry from day one, the test-running hooks once tests exist.
 - **Cut (not built, not claimed):** adapter conformance kit, SQLite adapter, selective undo, second restore path (snapshot fallback), Merkle tree.
-- **Checkpoint:** if Second Chance (R15 and `second-chance-app`) is not solid at the end of day 3, report it and switch to the Frankenstein category with one polished app.
+- **Checkpoint (resolved 2026-11-30):** the day-3 checkpoint had passed with no Second Chance code. The owner chose to cut Second Chance and build ORBIT with the full P0 core as the single polished app. The category (Skeleton Crew vs Frankenstein) is the owner's decision.
 
 ## User stories
 1. As an app developer, I want a closed, typed action vocabulary so that a model cannot make my app do anything outside it.
@@ -31,7 +35,7 @@ R9. WHEN undo finishes THEN the runtime SHALL report per-step results and SHALL 
 R10. The runtime SHALL NOT represent or execute free-form shell commands, permanent deletion, or unknown network writes.
 R11. WHEN a plan has more than N actions THEN the plan summary SHALL group counts by action type, risk class and top-level folder, and execution SHALL require an additional confirmation above M actions.
 R12. IF the vault lacks capacity for the bytes a plan would move into it THEN the runtime SHALL reject the plan before execution.
-R13. Journal entries SHALL be hash-chained and persisted with fsync; `verify_journal` SHALL detect any modified, removed or reordered entry.
+R13. Journal entries SHALL be hash-chained and persisted with fsync; `verify_journal` SHALL detect any modified, removed or reordered entry. Removal of the last entries is detected only when a head anchor exists (see "Known limit of R13" in the scope section); the canonical serialisation of an entry (field order, encoding) is defined in design.md before the journal is written.
 R14. WHEN undo is requested twice THEN the second request SHALL change nothing and say so.
 R15. WHEN an action of class STAGED_COMMIT is approved THEN the runtime SHALL stage it with a cancel window; WHEN the window ends without a cancel THEN it SHALL commit exactly once (idempotent); WHEN cancelled before commit THEN it SHALL void and record it; states PENDING -> COMMITTED | CANCELLED | EXPIRED | FAILED SHALL be final.
 R16. Every action type SHALL declare, on two separate axes: (1) exactly one control, the primary field (JOURNAL_UNDO, STAGED_COMMIT or HARD_GATE), and (2) one risk badge shown in the UI (FULLY_REVERSIBLE, PARTIALLY_REVERSIBLE or NO_UNDO). A HARD_GATE action is not expressible: any plan containing one SHALL be rejected. A plan's risk badge SHALL be the worst badge among its actions and SHALL be shown to the user, together with each action's control. A STAGED_COMMIT item's badge is PARTIALLY_REVERSIBLE while it is pending (it can be cancelled) and NO_UNDO after commit (only a compensating refund exists).

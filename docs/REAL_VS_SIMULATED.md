@@ -6,6 +6,9 @@
 | File actions, journal, vault, undo, crash recovery, conflict handling | Real when built (not built yet) | Earlier prototype results only (not evidence for this repo; its result files are not in the repo). Replace with `docs/scorecard.json` |
 | Dry-run simulator | Real when built (not built yet) | parity to be tested against the real executor; earlier prototype claimed parity, not evidence for this repo |
 | Signed policy and receipts | Real when built (Ed25519; tamper-evident, not tamper-proof) | key stored on the same machine |
+| Journal hash chain | Real when built | Detects modified, reordered and middle-removed entries. **Does not detect removal of the last entries** unless a head anchor is added (T23, only if time remains). Documented limit. |
+| Second Chance app, STAGED_COMMIT control, payment provider | **Cut (not built, not claimed)** | owner decision 2026-11-30 |
+| Exhaustive crash-point tests (T7b) | Built only if time remains | when built, labelled "against our disk model, not real hardware" |
 | Hosted ORBIT | Real engine on a per-session sandbox folder | never touches host files |
 | Planner: RuleBasedOrganizer | Real, deterministic | no AI model involved |
 | Planner: language model | [fill in: none / which model / optional] | the runtime enforces every rule for any planner |
