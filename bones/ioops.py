@@ -35,10 +35,16 @@ class Ops:
             here = parent
         for folder in reversed(missing):
             try:
-                os.mkdir(folder, mode)
+                self.mkdir_path(folder, mode)
             except FileExistsError:
                 continue
-            os.chmod(folder, mode)
+            self.chmod_path(folder, mode)
+
+    def mkdir_path(self, path: str, mode: int) -> None:
+        os.mkdir(path, mode)
+
+    def chmod_path(self, path: str, mode: int) -> None:
+        os.chmod(path, mode)
 
     def read_file(self, path: str) -> bytes | None:
         """The whole file, or None when it does not exist. Never follows a symlink at the final component."""
@@ -237,12 +243,19 @@ class Ops:
     def write_atomic(self, path: str, data: bytes) -> None:
         """Replace `path` with `data` so that a crash leaves the old content or the new, never a mixture."""
         tmp = path + ".tmp"
-        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW | os.O_CLOEXEC, _FILE_MODE)
+        fd = self.open_trunc(tmp)
         try:
-            os.fchmod(fd, _FILE_MODE)
+            self.fchmod(fd, _FILE_MODE)
             self.append(fd, data)
             self.fsync(fd)
         finally:
             os.close(fd)
-        os.rename(tmp, path)
+        self.rename_path(tmp, path)
         self.fsync_dir(os.path.dirname(path) or ".")
+
+    def open_trunc(self, path: str) -> int:
+        """Create or truncate `path` for writing (never through a symlink)."""
+        return os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW | os.O_CLOEXEC, _FILE_MODE)
+
+    def rename_path(self, old: str, new: str) -> None:
+        os.rename(old, new)

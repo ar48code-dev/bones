@@ -72,6 +72,16 @@ class ApplyResult:
 
 
 @dataclass(frozen=True)
+class RecoveryReport:
+    actions: tuple[str, ...] = ()           # what was repaired, finished, discarded or removed
+    needs_attention: tuple[str, ...] = ()   # steps recovery could not decide; new plans stay refused until resolved
+
+    @property
+    def changed(self) -> bool:
+        return bool(self.actions)
+
+
+@dataclass(frozen=True)
 class StepOutcome:
     step: int
     op: str
@@ -107,6 +117,7 @@ class StepState:
     done: Record | None = None
     failed: bool = False
     undone: bool = False
+    recovered: bool = False
 
 
 @dataclass
@@ -153,6 +164,11 @@ def replay(records: tuple[Record, ...] | list[Record]) -> dict[str, PlanState]:
         elif rec.kind == "step_failed":
             plan.steps.setdefault(step, StepState()).failed = True
             plan.failed = True
+        elif rec.kind == "recovered":
+            if step is not None:
+                plan.steps.setdefault(step, StepState()).recovered = True
+            if rec.data.get("action") in ("finished", "discarded"):
+                plan.failed = True                # an interrupted plan: its done steps can be undone
         elif rec.kind == "plan_end":
             plan.ended = True
         elif rec.kind == "plan_aborted":
@@ -171,7 +187,7 @@ def replay(records: tuple[Record, ...] | list[Record]) -> dict[str, PlanState]:
 class Engine:
     def __init__(self, scope: Scope, state_dir: str, *, ops: Ops | None = None, clock: Callable[[], int] = time.time_ns,
                  ids: Callable[[], str] | None = None, vault_max_bytes: int | None = None, vault_retention_ns: int | None = None,
-                 enforce_permissions: bool | None = None) -> None:
+                 enforce_permissions: bool | None = None, recover_on_start: bool = True) -> None:
         self.scope = scope
         self.state_dir = os.path.abspath(state_dir)
         self._check_state_dir_is_outside_the_scope()
@@ -183,6 +199,9 @@ class Engine:
         self.vault = Vault(os.path.join(self.state_dir, "vault"), ops=self.ops, max_bytes=vault_max_bytes,
                            retention_ns=vault_retention_ns, clock=clock)
         self.snapshot_dir = os.path.join(self.state_dir, "snapshots")
+        self.last_recovery = RecoveryReport()
+        if recover_on_start:                       # R6: decide about any unfinished step before a new plan is accepted
+            self.last_recovery = self.recover()
 
     def close(self) -> None:
         self.journal.close()
@@ -404,6 +423,252 @@ class Engine:
             return None
         raise Rejected("R1.unknown_op", f"no executor for {action.op}")  # pragma: no cover
 
+    # --- recovery (R6) -------------------------------------------------------------------------------------------------
+    def _sig_safe(self, parts: Parts) -> str | None:
+        try:
+            return self._sig_at(parts)
+        except (FileNotFoundError, NotADirectoryError):
+            return None
+
+    def _already_reverted(self, d: dict[str, Any]) -> bool:
+        """True when the disk already looks the way undoing this step would leave it."""
+        op = d["op"]
+        if op == "mkdir":
+            return self._sig_safe(_parts(d["path"])) is None
+        if op == "move":
+            return self._sig_safe(_parts(d["dst"])) is None and d["pre"] is not None and self._sig_safe(_parts(d["src"])) == d["pre"]
+        if op == "copy":
+            return self._sig_safe(_parts(d["dst"])) is None
+        if op == "chmod":
+            parts = _parts(d["path"])
+            try:
+                parent = self._open_dir(parts[:-1])
+            except OSError:
+                return False
+            try:
+                mode = stat.S_IMODE(self.ops.lstat_at(parent, parts[-1]).st_mode)
+            except OSError:
+                return False
+            finally:
+                os.close(parent)
+            return mode == d["old_mode"] and self._sig_safe(parts) == d["pre"]
+        if op == "trash":
+            return d["pre"] is not None and self._sig_safe(_parts(d["path"])) == d["pre"]
+        return False
+
+    def _remaining_is_covered_by_the_vault(self, parts: Parts, vault_id: str) -> bool:
+        """True when everything still at `parts` is an unchanged part of the vault copy (a removal that was cut short)."""
+        if not self.vault.has(vault_id) or self.vault.verify(vault_id):
+            return False
+        covered = {tuple(e["p"]): e for e in self.vault.manifest(vault_id)["entries"]}
+        remaining = self._object(parts) or {}
+        for rel, entry in remaining.items():
+            saved = covered.get(rel)
+            if saved is None or saved["kind"] != entry.kind:
+                return False
+            if entry.kind == "file" and saved["digest"] != entry.digest:
+                return False
+            if entry.kind == "symlink" and saved["target"] != entry.target:
+                return False
+        return True
+
+    def _decide(self, d: dict[str, Any]) -> tuple[str, str | None, str]:
+        """Did an unfinished step take effect? Returns (verdict, post signature, note); verdict is "taken", "not_taken" or
+        "unclear". Also removes what a half-finished effect left behind (a partial copy, the rest of a cut-short removal)."""
+        op = d["op"]
+        if op == "mkdir":
+            sig = self._sig_safe(_parts(d["path"]))
+            return ("taken", sig, "the folder exists") if sig is not None else ("not_taken", None, "the folder was not created")
+        if op == "move":
+            src, dst = _parts(d["src"]), _parts(d["dst"])
+            s_src, s_dst = self._sig_safe(src), self._sig_safe(dst)
+            if s_dst == d["pre"] and s_src is None:
+                return "taken", s_dst, "the item is at its new place"
+            if s_src == d["pre"] and s_dst is None:
+                return "not_taken", None, "the item is still at its old place"
+            if s_src == d["pre"]:
+                return "not_taken", None, "the item is still at its old place (the destination belongs to someone else)"
+            return "unclear", None, f"{d['src']!r} is not where it was and not at {d['dst']!r}"
+        if op == "copy":
+            dst = _parts(d["dst"])
+            s_dst = self._sig_safe(dst)
+            if s_dst is None:
+                return "not_taken", None, "no copy was made"
+            if s_dst == d["pre"]:
+                return "taken", s_dst, "the copy is complete"
+            parent = self._open_dir(dst[:-1])
+            try:
+                self.ops.remove_tree_at(parent, dst[-1])      # the destination was free before this step, so this is our partial copy
+                self.ops.fsync(parent)
+            finally:
+                os.close(parent)
+            self._restore_touched_mtimes(d["touched_dirs"])   # creating and removing it changed the folder's time (found by the crash sweep)
+            return "not_taken", None, "a partial copy was removed"
+        if op == "chmod":
+            parts = _parts(d["path"])
+            parent = self._open_dir(parts[:-1])
+            try:
+                mode = stat.S_IMODE(self.ops.lstat_at(parent, parts[-1]).st_mode)
+            except OSError:
+                return "unclear", None, f"{d['path']!r} cannot be inspected"
+            finally:
+                os.close(parent)
+            if mode == int(d["action"]["mode"], 8) and mode != d["old_mode"]:
+                return "taken", self._sig_safe(parts), "the mode was changed"
+            if mode == d["old_mode"]:
+                return "not_taken", None, "the mode is unchanged"
+            return "unclear", None, f"{d['path']!r} has mode {mode:o}, neither the old nor the new one"
+        if op == "trash":
+            parts, vault_id = _parts(d["path"]), d["vault_id"]
+            current = self._sig_safe(parts)
+            if current is None:
+                if self.vault.has(vault_id) and not self.vault.verify(vault_id):
+                    return "taken", None, "the original is gone and the vault copy is complete"
+                return "unclear", None, f"{d['path']!r} is gone and the vault copy is missing or damaged: the data may be lost"
+            if current == d["pre"]:
+                return "not_taken", None, "the original is untouched"
+            if self._remaining_is_covered_by_the_vault(parts, vault_id):
+                parent = self._open_dir(parts[:-1])
+                try:
+                    self.ops.remove_tree_at(parent, parts[-1])      # finish the removal the complete vault copy already covers
+                    self.ops.fsync(parent)
+                finally:
+                    os.close(parent)
+                return "taken", None, "the removal was cut short and has been finished"
+            return "unclear", None, f"{d['path']!r} was changed by someone else while the plan was running"
+        return "unclear", None, f"unknown operation {op!r}"
+
+    def _resolve_step(self, plan_id: str, index: int, step: StepState) -> tuple[str, str]:
+        """Decide and journal one unfinished step. Returns (verdict, note)."""
+        d = step.intent.data  # type: ignore[union-attr]
+        try:
+            verdict, post, note = self._decide(d)
+        except OSError as exc:
+            return "unclear", f"could not inspect the disk ({exc.strerror})"
+        if verdict == "unclear":
+            return verdict, note
+        if verdict == "taken":
+            self.journal.append("done", {"plan_id": plan_id, "step": index, "post": post})
+            action = "finished"
+        else:
+            if d["op"] == "trash":
+                self.vault.discard(d["vault_id"])
+            action = "discarded"
+        self.journal.append("recovered", {"plan_id": plan_id, "step": index, "action": action, "note": note, "orphans_removed": []})
+        return verdict, note
+
+    def recover(self) -> RecoveryReport:
+        """R6: repair the journal tail, decide about every unfinished step (finish or discard it), resume an interrupted
+        undo, remove orphans and litter. Idempotent. New plans stay refused while a step is undecided."""
+        actions: list[str] = []
+        attention: list[str] = []
+        if self.journal.torn_tail or self.journal.verify().unanchored or self.journal._broken:
+            removed = self.journal.repair_torn_tail()
+            actions.append("removed a partial journal record" if removed else "re-anchored the journal")
+        for pid, state in list(self.plans().items()):
+            if state.status == "undoing":
+                try:
+                    result = self.undo(pid)
+                    actions.append(f"plan {pid}: resumed the interrupted undo ({result.status})")
+                except (Rejected, Conflict) as exc:
+                    attention.append(f"plan {pid}: could not resume the undo: {exc}")
+                continue
+            if state.status not in ("open", "failed"):
+                continue
+            blocked = False
+            for index in sorted(state.steps):
+                step = state.steps[index]
+                if step.intent is not None and step.done is None and not step.recovered:
+                    verdict, note = self._resolve_step(pid, index, step)
+                    if verdict == "unclear":
+                        attention.append(f"plan {pid} step {index}: {note}")
+                        blocked = True
+                        break
+                    actions.append(f"plan {pid} step {index}: {'finished' if verdict == 'taken' else 'discarded'} ({note})")
+            if blocked:
+                continue
+            state = self.plans()[pid]
+            if state.status == "open":
+                finished = sum(1 for s in state.steps.values() if s.done is not None)
+                if finished == state.begin.data["steps"]:
+                    self.journal.append("plan_end", {"plan_id": pid, "steps_done": finished})
+                    actions.append(f"plan {pid}: all steps were done; marked as ended")
+                else:
+                    self.journal.append("recovered", {"plan_id": pid, "step": None, "action": "discarded",
+                                                      "note": "the plan was interrupted before its last step", "orphans_removed": []})
+                    actions.append(f"plan {pid}: interrupted after {finished} of {state.begin.data['steps']} steps")
+        cleaned = self._housekeeping()
+        if cleaned:
+            self.journal.append("recovered", {"plan_id": None, "step": None, "action": "cleaned", "note": "orphans and temporary files",
+                                              "orphans_removed": cleaned[:40]})
+            actions.extend(f"removed {item}" for item in cleaned)
+        self.last_recovery = RecoveryReport(tuple(actions), tuple(attention))
+        return self.last_recovery
+
+    def _housekeeping(self) -> list[str]:
+        removed: list[str] = []
+        states = self.plans()
+        protected = {s.intent.data["vault_id"] for st in states.values() for s in st.steps.values()
+                     if s.done is not None and not s.undone and s.intent is not None and "vault_id" in s.intent.data}
+        for item_id in self.vault.remove_orphans():
+            removed.append(f"half-written vault copy {item_id}")
+        for item_id in self.vault.items():
+            if item_id not in protected:
+                self.vault.discard(item_id)
+                removed.append(f"unreferenced vault copy {item_id}")
+        for folder in (self.state_dir, self.snapshot_dir):
+            if not os.path.isdir(folder):
+                continue
+            fd = self.ops.open_dir(folder)
+            try:
+                for name in self.ops.listdir(fd):
+                    stale = name.endswith(".tmp") or (folder == self.snapshot_dir and name.endswith(".pre.json") and name[:-9] not in states)
+                    if stale and stat.S_ISREG(self.ops.lstat_at(fd, name).st_mode):
+                        self.ops.unlink_at(fd, name)
+                        removed.append(f"{os.path.basename(folder)}/{name}")
+            finally:
+                os.close(fd)
+        for parts in self._find_restore_litter():
+            parent = self._open_dir(parts[:-1])
+            try:
+                self.ops.remove_tree_at(parent, parts[-1])
+                self.ops.fsync(parent)
+            finally:
+                os.close(parent)
+            removed.append(f"interrupted restore {_rel(parts)}")
+        return removed
+
+    def _find_restore_litter(self) -> list[Parts]:
+        found: list[Parts] = []
+        pattern = re.compile(r"\.bones-restore-[0-9a-f]{8,64}")
+
+        def walk(fd: int, parts: Parts, depth: int) -> None:
+            if depth > 64:
+                return
+            for name in self.ops.listdir(fd):
+                try:
+                    st = self.ops.lstat_at(fd, name)
+                except OSError:
+                    continue
+                if pattern.fullmatch(name):
+                    found.append((*parts, name))
+                elif stat.S_ISDIR(st.st_mode):
+                    try:
+                        child = self.ops.open_dir_at(fd, name)
+                    except OSError:
+                        continue
+                    try:
+                        walk(child, (*parts, name), depth + 1)
+                    finally:
+                        os.close(child)
+
+        root = os.dup(self.scope.root_fd)
+        try:
+            walk(root, (), 0)
+        finally:
+            os.close(root)
+        return found
+
     # --- undo ----------------------------------------------------------------------------------------------------------
     def undo(self, plan_id: str | None = None) -> UndoResult:
         states = self.plans()
@@ -454,6 +719,11 @@ class Engine:
             return StepOutcome(index, op, "conflict", reason)
 
         try:
+            if self._already_reverted(d):          # an interrupted undo, or the user already did it: nothing left to do
+                if op == "trash":
+                    self.vault.discard(d["vault_id"])
+                self._restore_touched_mtimes(d["touched_dirs"])
+                return StepOutcome(index, op, "undone", "already in the state undo would produce")
             if op == "mkdir":
                 parts = _parts(d["path"])
                 found = self._sig_at(parts)
