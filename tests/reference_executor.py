@@ -1,4 +1,6 @@
-"""A minimal REFERENCE EXECUTOR for Property P2 only. It is NOT the engine (T6 builds that; P2 is re-pointed at it then).
+"""A minimal REFERENCE EXECUTOR, kept only as a CROSS-CHECK for Property P2. It is NOT the engine.
+P2 now also runs against the real engine (tests/properties/test_engine_properties.py, P2c); this independent executor stays so
+that simulator rejections are still confirmed by something that is not the simulator.
 
 It exists so the simulator can be compared with real disk effects before the engine exists. To keep the comparison
 independent of the simulator's model of the kernel, it lets the kernel decide wherever it can:

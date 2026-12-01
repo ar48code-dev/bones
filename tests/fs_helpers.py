@@ -210,3 +210,40 @@ def likely_valid_action_strategy(spec: Spec):
 
 def action_strategy(spec: Spec):
     return st.one_of(likely_valid_action_strategy(spec), likely_valid_action_strategy(spec), hostile_action_strategy(spec))
+
+
+def _readable(spec: Spec) -> Spec:
+    """Same tree with owner access forced on: the engine must be able to read (hash) everything it snapshots."""
+    out: Spec = {}
+    for parts, node in spec.items():
+        if node.kind == "file":
+            out[parts] = Node("file", node.mode | 0o600, node.content)
+        elif node.kind == "dir":
+            out[parts] = Node("dir", node.mode | 0o700)
+        else:
+            out[parts] = node
+    return out
+
+
+def readable_tree_specs(max_nodes: int = 14):
+    """Random trees the engine can snapshot: still symlinks (inside, outside, loops, dangling), long names, Unicode, odd modes."""
+    return tree_specs(max_nodes).map(_readable)
+
+
+def draw_valid_steps(data, spec: Spec, snapshot, *, umask: int, enforce_permissions: bool, limit: int = 4):
+    """Draw candidate actions and keep, in order, those the simulator accepts on the state left by the previous ones.
+    Returns (actions, predicted_final_snapshot). The generator is the hostile one plus the likely-valid one."""
+    from bones.errors import Rejected
+    from bones.simulate import simulate_step
+
+    candidates = data.draw(st.lists(action_strategy(spec), min_size=1, max_size=10))
+    actions, state = [], snapshot
+    for candidate in candidates:
+        try:
+            state = simulate_step(state, candidate, umask=umask, enforce_permissions=enforce_permissions)
+        except Rejected:
+            continue
+        actions.append(candidate)
+        if len(actions) >= limit:
+            break
+    return actions, state

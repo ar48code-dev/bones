@@ -24,7 +24,21 @@ _DIR_MODE = 0o700
 class Ops:
     # --- generic -------------------------------------------------------------------------------------------------
     def makedirs(self, path: str, mode: int = _DIR_MODE) -> None:
-        os.makedirs(path, mode=mode, exist_ok=True)
+        """Create `path` and any missing parents, each with exactly `mode` (the umask must not make the runtime's own state
+        folders unwritable: found by property P1 with umask 0o222)."""
+        missing, here = [], path
+        while not os.path.isdir(here):
+            missing.append(here)
+            parent = os.path.dirname(here)
+            if parent == here:
+                break
+            here = parent
+        for folder in reversed(missing):
+            try:
+                os.mkdir(folder, mode)
+            except FileExistsError:
+                continue
+            os.chmod(folder, mode)
 
     def read_file(self, path: str) -> bytes | None:
         """The whole file, or None when it does not exist. Never follows a symlink at the final component."""
@@ -62,6 +76,7 @@ class Ops:
         created = False
         try:
             fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, _FILE_MODE)
+            os.fchmod(fd, _FILE_MODE)  # the umask must not turn our own file read-only
             created = True
         except FileExistsError:
             fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_NOFOLLOW | os.O_CLOEXEC)
@@ -114,6 +129,12 @@ class Ops:
 
     def mkdir_at(self, dir_fd: int, name: str, mode: int = 0o777) -> None:
         os.mkdir(name, mode, dir_fd=dir_fd)
+
+    def mkdir_exact_at(self, dir_fd: int, name: str, mode: int) -> None:
+        """mkdir with exactly `mode`, ignoring the umask. For the runtime's own folders (vault, restore); a plan's `mkdir`
+        action uses mkdir_at, because its result is predicted with the umask."""
+        self.mkdir_at(dir_fd, name, mode)
+        self.chmod_at(dir_fd, name, mode)
 
     def symlink_at(self, target: str, dir_fd: int, name: str) -> None:
         os.symlink(target, name, dir_fd=dir_fd)
@@ -218,6 +239,7 @@ class Ops:
         tmp = path + ".tmp"
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW | os.O_CLOEXEC, _FILE_MODE)
         try:
+            os.fchmod(fd, _FILE_MODE)
             self.append(fd, data)
             self.fsync(fd)
         finally:

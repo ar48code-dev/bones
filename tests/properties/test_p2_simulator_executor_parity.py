@@ -10,7 +10,8 @@ Two properties:
        the same canonical location, in every scope mode available, for random trees and random paths.
   P2b  for random trees and random plans of 1 to 4 steps, the simulator and a reference executor agree on accept or
        reject at every step, and the predicted tree equals the real tree at E2 afterwards (E1 content and E2 modes).
-The reference executor (tests/reference_executor.py) is NOT the engine. When T6 exists, P2b is re-pointed at it.
+The reference executor (tests/reference_executor.py) is NOT the engine; it stays as an independent cross-check. The same property
+against the real engine (every simulator-accepted plan executes and matches the prediction at E2) is P2c in test_engine_properties.py.
 The executor lets the kernel decide wherever it can, so agreement is not just the simulator agreeing with itself.
 If a modification time or an outside sibling changes, the test fails too."""
 import os

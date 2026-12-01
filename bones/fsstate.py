@@ -21,6 +21,7 @@ section 10). Content is hashed in full ("deep"); the cheaper `stat` mode belongs
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import stat
 from collections import deque
@@ -108,6 +109,13 @@ class Snapshot:
                 break
         return best
 
+    def signature(self, parts: Parts) -> str | None:
+        """E2 signature of the object at `parts` and everything below it, or None if it does not exist."""
+        if parts not in self.entries:
+            return None
+        n = len(parts)
+        return signature({p[n:]: e for p, e in self.entries.items() if p[:n] == parts})
+
     # --- derived snapshots (used by the simulator) --------------------------------------------------------------
     def without_mtimes(self) -> "Snapshot":
         return Snapshot({p: replace(e, mtime_ns=None) for p, e in self.entries.items()})
@@ -194,36 +202,84 @@ def _hash_file(dir_fd: int, name: str, expected: os.stat_result) -> str:
         os.close(fd)
 
 
+def _entry_of(dir_fd: int, name: str, st: os.stat_result) -> Entry:
+    if stat.S_ISREG(st.st_mode):
+        return Entry("file", mode=stat.S_IMODE(st.st_mode), size=st.st_size, mtime_ns=st.st_mtime_ns, digest=_hash_file(dir_fd, name, st))
+    if stat.S_ISLNK(st.st_mode):
+        return Entry("symlink", mtime_ns=st.st_mtime_ns, target=os.readlink(name, dir_fd=dir_fd))
+    return Entry("dir", mode=stat.S_IMODE(st.st_mode), mtime_ns=st.st_mtime_ns)
+
+
+def read_object(dir_fd: int, name: str, parts: Parts, entries: dict[Parts, Entry], *, max_entries: int = MAX_ENTRIES) -> None:
+    """Read the object `name` inside folder `dir_fd` (and everything below it) into `entries`, keyed from `parts`.
+    Never follows a symlink. Raises Rejected: R3.unreadable (permission or a vanished file), R3.unsupported_object,
+    R3.too_deep, R3.too_large."""
+    if len(parts) > MAX_DEPTH:
+        raise Rejected("R3.too_deep", f"folders nested more than {MAX_DEPTH} levels")
+    if len(entries) >= max_entries:
+        raise Rejected("R3.too_large", f"more than {max_entries} entries in the scope")
+    label = "/".join(parts) or name
+    try:
+        st = os.stat(name, dir_fd=dir_fd, follow_symlinks=False)
+        if not (stat.S_ISREG(st.st_mode) or stat.S_ISLNK(st.st_mode) or stat.S_ISDIR(st.st_mode)):
+            raise Rejected("R3.unsupported_object", f"{label!r} is a special file (fifo, socket or device)")
+        entries[parts] = _entry_of(dir_fd, name, st)
+        if stat.S_ISDIR(st.st_mode):
+            child = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=dir_fd)
+            try:
+                with os.scandir(child) as it:
+                    names = sorted(e.name for e in it)
+                for sub in names:
+                    read_object(child, sub, (*parts, sub), entries, max_entries=max_entries)
+            finally:
+                os.close(child)
+    except (PermissionError, FileNotFoundError, NotADirectoryError) as exc:
+        raise Rejected("R3.unreadable", f"{label!r} cannot be read ({exc.strerror})") from None
+    except Conflict:
+        raise Rejected("R3.unreadable", f"{label!r} changed while it was being read") from None
+
+
+def read_at(dir_fd: int, name: str) -> dict[Parts, Entry] | None:
+    """The object `name` in `dir_fd` as entries relative to itself (key () is the object), or None if it does not exist."""
+    entries: dict[Parts, Entry] = {}
+    try:
+        os.stat(name, dir_fd=dir_fd, follow_symlinks=False)
+    except FileNotFoundError:
+        return None
+    read_object(dir_fd, name, (), entries)
+    return entries
+
+
+def signature(entries: Mapping[Parts, Entry]) -> str:
+    """E2 signature of a tree of entries (relative keys): kind, mode, content digest or link text, structure. Never mtimes."""
+    rows = [[list(p), e.kind, e.mode, e.digest, e.target] for p, e in sorted(entries.items())]
+    text = json.dumps(rows, separators=(",", ":"), ensure_ascii=True)
+    return hashlib.sha256(b"bones-sig-v1\n" + text.encode("ascii")).hexdigest()
+
+
 def take(scope: Scope, *, max_entries: int = MAX_ENTRIES) -> Snapshot:
     """Read the whole tree under the scope root (deep: every file is hashed). Writes nothing, follows no symlink."""
     entries: dict[Parts, Entry] = {}
     root = os.fstat(scope.root_fd)
     entries[()] = Entry("dir", mode=stat.S_IMODE(root.st_mode), mtime_ns=root.st_mtime_ns)
-
-    def walk(dir_fd: int, parts: Parts) -> None:
-        if len(parts) >= MAX_DEPTH:
-            raise Rejected("R3.too_deep", f"folders nested more than {MAX_DEPTH} levels")
-        with os.scandir(dir_fd) as it:
+    try:
+        with os.scandir(scope.root_fd) as it:
             names = sorted(e.name for e in it)
-        for name in names:
-            st = os.stat(name, dir_fd=dir_fd, follow_symlinks=False)
-            here = (*parts, name)
-            if len(entries) >= max_entries:
-                raise Rejected("R3.too_large", f"more than {max_entries} entries in the scope")
-            if stat.S_ISREG(st.st_mode):
-                entries[here] = Entry("file", mode=stat.S_IMODE(st.st_mode), size=st.st_size, mtime_ns=st.st_mtime_ns,
-                                      digest=_hash_file(dir_fd, name, st))
-            elif stat.S_ISLNK(st.st_mode):
-                entries[here] = Entry("symlink", mtime_ns=st.st_mtime_ns, target=os.readlink(name, dir_fd=dir_fd))
-            elif stat.S_ISDIR(st.st_mode):
-                entries[here] = Entry("dir", mode=stat.S_IMODE(st.st_mode), mtime_ns=st.st_mtime_ns)
-                child = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=dir_fd)
-                try:
-                    walk(child, here)
-                finally:
-                    os.close(child)
-            else:
-                raise Rejected("R3.unsupported_object", f"{'/'.join(here)!r} is a special file (fifo, socket or device)")
-
-    walk(scope.root_fd, ())
+    except PermissionError:
+        raise Rejected("R3.unreadable", "the scope root cannot be listed") from None
+    for name in names:
+        read_object(scope.root_fd, name, (name,), entries, max_entries=max_entries)
     return Snapshot(entries)
+
+
+def snapshot_to_bytes(snapshot: Snapshot) -> bytes:
+    """Canonical JSON (ASCII, sorted) of a snapshot, for the pre-plan snapshot file."""
+    rows = [[list(p), e.kind, e.mode, e.size, e.mtime_ns, e.digest, e.target] for p, e in sorted(snapshot.entries.items())]
+    return json.dumps({"v": 1, "entries": rows}, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("ascii")
+
+
+def snapshot_from_bytes(raw: bytes) -> Snapshot:
+    obj = json.loads(raw.decode("ascii"))
+    if obj.get("v") != 1:
+        raise ValueError("unsupported snapshot version")
+    return Snapshot({tuple(p): Entry(kind, mode, size, mtime, digest, target) for p, kind, mode, size, mtime, digest, target in obj["entries"]})

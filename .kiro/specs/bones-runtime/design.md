@@ -75,7 +75,7 @@ The journal's `kind` field takes these values. `data` always carries `plan_id`; 
 
 | kind | when | `data` (besides `plan_id`) |
 |---|---|---|
-| `plan_begin` | after validation, simulation and the vault capacity check, before any change | `intent`, `planner`, `steps` (count), `plan` (the validated actions), `pre_snapshot` {`file`, `sha256`, `entries`} (the full pre-plan snapshot is stored in `snapshots/<plan_id>.pre.json`, written atomically BEFORE this record), `vault_bytes` (bytes the plan will move into the vault), `umask` |
+| `plan_begin` | after validation, simulation and the vault capacity check, before any change | `intent`, `planner`, `steps` (count), `plan_sha256` (SHA-256 of the canonical validated plan; the actions themselves are in the `intent` records, because a whole plan can exceed the 64 KiB record limit), `pre_snapshot` {`file`, `sha256`, `entries`} (the full pre-plan snapshot is stored in `snapshots/<plan_id>.pre.json`, written atomically BEFORE this record), `vault_bytes` (bytes the plan will move into the vault), `umask` |
 | `intent` | before each step's effect | `step`, `op`, `action`, `src`/`dst`/`path` (canonical), `pre` (signature of the object before), `touched_dirs` (`{path: mtime_ns}` of every folder whose modification time the step will change, read before the change), `old_mode` (chmod), `vault_id` (trash). **Everything needed to reverse the step is here and is durable before the effect starts (R5).** |
 | `done` | after the step's effect | `step`, `post` (signature of the object the step left, at its new location) |
 | `step_failed` | an effect or a precondition failed | `step`, `error` (short text); the plan is `failed`; earlier steps stay done until rolled back (T8) or undone |

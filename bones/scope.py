@@ -111,7 +111,8 @@ class Scope:
         if mode == "kernel" and not kernel_mode_available():
             raise UnsupportedPlatform("kernel scope mode needs openat2 with RESOLVE_BENEATH, which is not available here")
         self.mode = mode
-        self._root_fd = os.open(os.path.realpath(os.fspath(root)), os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+        self.root_path = os.path.realpath(os.fspath(root))  # for messages and the state-directory check only; never used to resolve
+        self._root_fd = os.open(self.root_path, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
         self._closed = False
 
     # --- lifecycle ---------------------------------------------------------------------------------------------

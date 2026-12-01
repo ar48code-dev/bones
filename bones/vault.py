@@ -148,7 +148,7 @@ class Vault:
             entry["target"] = self.ops.readlink_at(src_fd, src_name)
             self.ops.symlink_at(entry["target"], dst_fd, dst_name)
         else:
-            self.ops.mkdir_at(dst_fd, dst_name, 0o700)
+            self.ops.mkdir_exact_at(dst_fd, dst_name, 0o700)
             s_child, d_child = self.ops.open_dir_at(src_fd, src_name), self.ops.open_dir_at(dst_fd, dst_name)
             try:
                 for sub in self.ops.listdir(s_child):
@@ -174,7 +174,7 @@ class Vault:
         root_fd = self._open_root()
         try:
             partial = item_id + PARTIAL
-            self.ops.mkdir_at(root_fd, partial, 0o700)
+            self.ops.mkdir_exact_at(root_fd, partial, 0o700)
             item_fd = self.ops.open_dir_at(root_fd, partial)
             try:
                 self._copy_into(parent_fd, name, item_fd, DATA, by_path, ())
@@ -256,7 +256,7 @@ class Vault:
             self.ops.symlink_at(entry["target"], dst_fd, dst_name)
             self.ops.utime_at(dst_fd, dst_name, entry["mtime_ns"])
         else:
-            self.ops.mkdir_at(dst_fd, dst_name, 0o700)
+            self.ops.mkdir_exact_at(dst_fd, dst_name, 0o700)
             v_child, d_child = self.ops.open_dir_at(vault_dir_fd, vault_name), self.ops.open_dir_at(dst_fd, dst_name)
             try:
                 for sub in self.ops.listdir(v_child):
