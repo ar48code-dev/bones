@@ -1,13 +1,11 @@
-> **CUT on 2026-11-30 (owner decision).** Second Chance is not built and not claimed. This file is kept as design history. See `docs/PLAN.md`.
-
 # Requirements: Second Chance (App B: payments you can still cancel)
 
 ## Introduction
 Same skeleton, different domain. A payment cannot be undone once captured, so Second Chance *stages* it: authorize now, hold for a cancel window, then capture, or void before capture. It must be honest that a captured payment can only be refunded, which is a compensating action and not an undo.
 Provider facts (checked against PayPal's documentation; re-verify before relying on them): Orders v2 supports an AUTHORIZE intent; an authorization can be captured later or voided; authorizations stay valid for a long period (documented as 29 days) with a shorter honor period (documented as 3 days); after capture the reversal is a refund; fees may apply in some markets; in the sandbox flow the buyer must approve the order first.
 
-## Scope for the 7-day build
-- **P1:** B1-B8, B10-B12 with the SimulatedProvider only. **Checkpoint:** if this app is not solid at the end of day 3, the owner is told and the project switches to the Frankenstein category with one polished app (ORBIT).
+## Scope
+- **P1:** B1-B8, B10-B12 with the SimulatedProvider only. **Quality gate:** Second Chance is done when the simulated provider works end to end, its property tests pass, and the app runs with one command. If it cannot meet that, tell the owner and propose options; nothing is cut or reordered on its own.
 - **CUT:** the PayPalSandboxProvider part of B9 (the SimulatedProvider requirement of B9 stays).
 
 ## User stories

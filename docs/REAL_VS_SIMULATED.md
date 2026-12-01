@@ -7,8 +7,7 @@
 | Dry-run simulator | Real when built (not built yet) | parity to be tested against the real executor; earlier prototype claimed parity, not evidence for this repo |
 | Signed policy and receipts | Real when built (Ed25519; tamper-evident, not tamper-proof) | key stored on the same machine |
 | Journal hash chain | Real when built | Detects modified, reordered, removed and truncated records (head anchor `journal.head`). **Not detected:** someone who rewrites both files and recomputes every hash; one forged record appended while the journal is one record ahead of its anchor. Tamper-evident, not tamper-proof. |
-| Second Chance app, STAGED_COMMIT control, payment provider | **Cut (not built, not claimed)** | owner decision 2026-11-30 |
-| Exhaustive crash-point tests (T7b) | Built only if time remains | when built, labelled "against our disk model, not real hardware" |
+| Exhaustive crash-point tests (T7b) | Real when built (not built yet) | labelled "against our disk model, not real hardware" |
 | Hosted ORBIT | Real engine on a per-session sandbox folder | never touches host files |
 | Planner: RuleBasedOrganizer | Real, deterministic | no AI model involved |
 | Planner: language model | [fill in: none / which model / optional] | the runtime enforces every rule for any planner |

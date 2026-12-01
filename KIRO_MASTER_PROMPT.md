@@ -1,4 +1,4 @@
-]633;E;printf '> **Superseded in part on 2026-11-30:** Second Chance is cut, the Python floor is 3.10, and the task order and priorities now live in `docs/PLAN.md` and `.kiro/specs/bones-runtime/tasks.md`. Treat anything below about Second Chance, STAGED_COMMIT apps or the day-3 checkpoint as history.\\n\\n';6759a315-8242-4751-8a55-466764d89caa]633;C> **Superseded in part on 2026-11-30:** Second Chance is cut, the Python floor is 3.10, and the task order and priorities now live in `docs/PLAN.md` and `.kiro/specs/bones-runtime/tasks.md`. Treat anything below about Second Chance, STAGED_COMMIT apps or the day-3 checkpoint as history.
+> **Superseded in part:** the task order and priorities now live in `docs/PLAN.md` and `.kiro/specs/bones-runtime/tasks.md`; the Python floor is 3.10. Where this file and a spec differ, the spec wins.
 
 # PASTE THIS INTO KIRO (after opening this folder as the workspace)
 
@@ -16,19 +16,19 @@ A reusable runtime ("BONES", folder `bones/`) that lets an AI agent *propose* ac
 6. Create the MCP server (`mcp/bones_mcp.py`) per spec task T16 and register it in `.kiro/settings/mcp.json`; check the current MCP docs for the right SDK and config. Use its tools yourself while building and say how it helped.
 7. Try a read-only custom agent ("Auditor") that reviews changes against `docs/CONTRACT.md` and `honesty.md`, and any relevant Kiro Powers. Report honestly, including "not useful".
 
-## Priorities for the 7-day build (finish in this order; the per-spec `tasks.md` files carry the same tags)
-- **P0 (must work perfectly):** closed schema; scope enforcement (`fdwalk` baseline, `openat2` as an extra when available; both pass the same adversarial path tests); dry-run simulator parity; on-disk hash-chained journal; undo with conflict handling and E3 verification; crash recovery (random crash points plus exhaustive for plans up to 3 actions, labelled "against our disk model, not real hardware"); hosted ORBIT sandbox with caps, chaos button and evil planner; scorecard page from real runs; mutation testing with 5-8 planted bugs; README and the real-vs-simulated table; **the Kiro hooks** (owner decision: cheap and judged), created in this order: shell guard and secret scan first, the Stop-hook build-log entry from day one, the test-running hooks once tests exist.
-- **P1:** state root (one SHA-256 over the canonical manifest, no Merkle tree); plan linter with 3 rules; approval token bound to the plan hash (HMAC, single use); receipts with a chain and, if time allows, Ed25519 plus the standalone verifier; Second Chance with the simulated provider; signed policy (Ed25519); timeline; MCP server; attack panel.
+## Priorities (finish in this order; the per-spec `tasks.md` files carry the same tags)
+- **P0 (must work perfectly):** closed schema; scope enforcement (`fdwalk` baseline, `openat2` as an extra when available; both pass the same adversarial path tests); dry-run simulator parity; on-disk hash-chained journal; undo with conflict handling and E3 verification; crash recovery (random crash points plus exhaustive for plans up to 3 actions, labelled "against our disk model, not real hardware"); hosted ORBIT sandbox with caps, chaos button and evil planner; scorecard page from real runs; mutation testing with 5-8 planted bugs; README and the real-vs-simulated table; **the Kiro hooks** (owner decision: cheap and judged), created in this order: shell guard and secret scan first, the Stop-hook build-log entry from the start, the test-running hooks once tests exist.
+- **P1:** state root (one SHA-256 over the canonical manifest, no Merkle tree); plan linter with 3 rules; approval token bound to the plan hash (HMAC, single use); receipts with a chain, Ed25519 and the standalone verifier; Second Chance with the simulated provider; signed policy (Ed25519); timeline; MCP server; attack panel.
 - **P2:** masking and consent for file contents; local mode with a signed scope policy; the Auditor custom agent.
 - **Cut (not built, not claimed):** adapter conformance kit, SQLite adapter, diagnose view, voice, PayPal sandbox provider, selective undo, second restore path.
-- **Checkpoint:** if Second Chance is not solid at the end of day 3, tell the owner; the project then switches to the Frankenstein category with one polished app.
+- **Quality gate for Second Chance:** done when the simulated provider works end to end, its property tests pass and the app runs with one command. If it cannot meet that, tell the owner and propose options.
 
 ## Non-negotiable rules (from `.kiro/steering/honesty.md`)
 Never fabricate results; every number comes from a real run with its command and seed. Never hard-code expected outputs. Label every simulated part in the UI ("Simulated provider"). No credentials in the repo (environment variables only). The hosted apps must work with no credentials. A captured payment is never called "undo"; it is a refund. Do not claim voice, screen reading, a desktop installer or real-money payments unless they truly work and are tested.
 
 ## Definition of done
 - `make test` and `make props` pass from a fresh clone; `make fuzz` prints a real scorecard saved to `docs/scorecard.json`.
-- Both apps run with one command each (see their READMEs) and are deployable with a Dockerfile; a free-tier host plan that stays up until Jan 29, 2027 is documented.
+- Both apps run with one command each (see their READMEs) and are deployable with a Dockerfile; a free-tier host plan that stays up for the whole judging period stated in the rules is documented.
 - Dark, accessible, polished UI: keyboard operable, high contrast, reduced-motion respected, a persistent "Sandbox" or "Simulated" badge where relevant.
 - `docs/REAL_VS_SIMULATED.md`, `docs/BUILD_LOG.md` and the README are accurate; `docs/SUBMISSION_CHECKLIST.md` items are satisfied.
 

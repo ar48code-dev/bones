@@ -10,7 +10,7 @@ Priority tags: [P0] must work perfectly, [P2] only if solid, [CUT] not built.
 - [ ] O7 [P0] Front end: trust-model welcome, workspace, diff view, risk badges, timeline, undo button, keyboard and screen-reader support, "Hosted sandbox" badge, reduced motion. (A1-A5, A12)
 - [ ] O11 [P0] Evil planner panel with named-rule rejections. (A11)
 - [ ] O12 [P0] Crash recovery on start. (A13)
-- [ ] O14 [P0] README for this app, Dockerfile, deploy plan (host that stays up until Jan 29, 2027), link in docs/REAL_VS_SIMULATED.md; probe `openat2`/`renameat2` on the host on first deploy and log the result. (R22)
+- [ ] O14 [P0] README for this app, Dockerfile, deploy plan (host that stays up for the whole judging period stated in the rules), link in docs/REAL_VS_SIMULATED.md; probe `openat2`/`renameat2` on the host on first deploy and log the result. (R22)
 - [ ] O8 [P2] Local mode: folder selection, signed scope policy, protected paths. (A8)
 - [ ] O9 [P2] Masking and consent for any content read. (A9)
 - [ ] O10 [CUT] Diagnose view. (A10)

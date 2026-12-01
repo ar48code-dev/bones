@@ -1,7 +1,5 @@
-> **CUT on 2026-11-30 (owner decision).** Second Chance is not built and not claimed. This file is kept as design history. See `docs/PLAN.md`.
-
 # Tasks: Second Chance (needs bones-runtime T10, T11, T11a, T12, T14)
-Priority: all [P1] except the cut item. Checkpoint at the end of day 3: if not solid, tell the owner and switch to Frankenstein with one polished app.
+Priority: all [P1] except the cut item. **Quality gate:** Second Chance is done when the simulated provider works end to end, its property tests pass, and the app runs with one command. If it cannot meet that, tell the owner and propose options; nothing is cut or reordered on its own.
 
 - [ ] B-1 [P1] SimulatedProvider with windows, failure injection and idempotency; port `stage(payload, key)`, `commit(ref, amount)`, `cancel(ref)`, `refund(ref, amount)`, `status(ref)`. (B4, B6, B9)
 - [ ] B-2 [P1] Payment intent planner (rules) + Ed25519-signed policy limits. (B1, B2)

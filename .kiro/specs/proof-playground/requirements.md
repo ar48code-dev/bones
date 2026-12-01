@@ -13,6 +13,6 @@ P-6. Any trial failure SHALL be shown, never hidden or retried silently.
 P-7. Caps: trials, files, bytes, seconds per request; rate limiting; cleanup of temp folders; no host files touched.
 P-8. The scorecard SHALL include the mutation-testing result (killed/total, list of surviving mutants, command; bones-runtime R25), the crash-model result labelled "against our disk model, not real hardware" (R24), and the scope mode and rename mode of the host that produced it (R22).
 
-## Scope for the 7-day build
+## Scope
 - **P0:** P-1, P-2, P-4, P-5 (scorecard page from real runs), P-6, P-7, P-8.
 - **P1:** P-3 (attack panel with a plan JSON box and named-rule rejections).

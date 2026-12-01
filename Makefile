@@ -1,4 +1,4 @@
-.PHONY: test test-all props fuzz orbit
+.PHONY: test test-all props fuzz orbit second-chance
 SEED   ?= 20261127
 TRIALS ?= 300
 # Use the project's virtual environment when it exists (no need to activate it); override with `make test PY=python3.11`.
@@ -14,3 +14,5 @@ fuzz:           ## randomized proof run on the real engine; override with `make 
 	$(PY) -m bones.fuzz --trials $(TRIALS) --seed $(SEED) --out docs/scorecard.json
 orbit:          ## local ORBIT app on http://127.0.0.1:8000
 	$(PY) -m uvicorn apps.orbit.server:app --port 8000
+second-chance:  ## local Second Chance app on http://127.0.0.1:8001
+	$(PY) -m uvicorn apps.second_chance.server:app --port 8001

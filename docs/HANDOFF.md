@@ -1,7 +1,7 @@
 # Handoff: from the Kiro Web session to the local Kiro IDE
-> **Superseded in part on 2026-11-30 (owner decisions, see `docs/PLAN.md` and `docs/BUILD_LOG.md`):** T0, T1, T2 and T17 are done. Python floor is 3.10. Second Chance is CUT (sections 4 items 7-8 and the day-3 checkpoint no longer apply); ORBIT is the single app. T7b is conditional. The "third app" idea is dropped. Journal tail truncation is a documented limit. The rest of this file is the state as of the Web export.
+> **Superseded in part (owner decisions, see `docs/PLAN.md` and `docs/BUILD_LOG.md`):** progress is tracked in `docs/BUILD_LOG.md` and `docs/PLAN.md`. Python floor is 3.10. Second Chance stays in scope (P1, built after the BONES core and ORBIT) with a quality gate instead of a fallback (section 4, item 8 below is replaced). T7b stays P0. The "third app" idea is dropped. The journal has a head anchor (T4). The rest of this file is the state as of the Web export.
 
-Written 2026-11-27 at the end of the Kiro Web session. Nothing was built beyond specs, docs, hook scripts and one set of failing tests. No runtime code (`bones/`), no apps, no MCP server exists yet. The Kiro Web sandbox could not reach PyPI (proxy 403 on the package index), so Hypothesis, jsonschema, FastAPI, uvicorn and httpx could not be installed there. The build continues in the local Kiro IDE.
+Written at the end of the Kiro Web session. Nothing was built beyond specs, docs, hook scripts and one set of failing tests. No runtime code (`bones/`), no apps, no MCP server exists yet. The Kiro Web sandbox could not reach PyPI (proxy 403 on the package index), so Hypothesis, jsonschema, FastAPI, uvicorn and httpx could not be installed there. The build continues in the local Kiro IDE.
 
 ## 1. What is done
 
@@ -46,18 +46,18 @@ The last commit after these is the one that adds this file.
 ## 3. Environment facts
 - Web sandbox: Python 3.11.15, Linux 6.1 on x86_64. Probed there: `openat2` with RESOLVE_BENEATH works (it rejected `..` and a symlink pointing up with EXDEV); `renameat2` with RENAME_NOREPLACE works (EEXIST onto an existing file). Only `pytest 9.1.1` was installed; `pip install` failed with `ProxyError ... Tunnel connection failed: 403 Forbidden`.
 - The IDE machine will differ: re-probe. The guarantees are Linux-only (R22). If the IDE runs on Windows or macOS, use WSL2 or a dev container; on those systems the scope tests skip and the runtime must refuse to start.
-- Python floor 3.10 (changed 2026-11-30 from "3.11+"); tests on 3.10 and 3.11; Dockerfile on 3.11; no feature newer than 3.10. `bones/` is standard library only, plus `jsonschema`. Apps use FastAPI and uvicorn and a no-build front end.
+- Python floor 3.10 (changed from "3.11+"); tests on 3.10 and 3.11; Dockerfile on 3.11; no feature newer than 3.10. `bones/` is standard library only, plus `jsonschema`. Apps use FastAPI and uvicorn and a no-build front end.
 
 ## 4. Next tasks, in order
 Source of truth: the `tasks.md` of each spec. Do one task at a time, run `make test`, append to `docs/BUILD_LOG.md`, commit.
-1. T17 (P0), first: create hook 3 (shell guard) and hook 4 (secret scan) in the IDE Hooks panel and test them in its Test panel; create hook 6 (Stop: append a dated BUILD_LOG entry) from day one. Hooks 1, 2 and 5 (test-running) once tests exist, after T2. The payload field names in the scripts (`tool_input`) are unverified; the scripts fail open and say so.
+1. T17 (P0), first: create hook 3 (shell guard) and hook 4 (secret scan) in the IDE Hooks panel and test them in its Test panel; create hook 6 (Stop: append a dated BUILD_LOG entry) from the start. Hooks 1, 2 and 5 (test-running) once tests exist, after T2. The payload field names in the scripts (`tool_input`) are unverified; the scripts fail open and say so.
 2. T0 remainder: `bones/errors.py` (`Rejected` with a non-empty `.rule`, `Conflict`, `Crash`, `PolicyInvalid`) and the Hypothesis profile (fast profile for `make props`).
 3. T1: `bones/actions.py` closed schema (needs `jsonschema`), control plus risk badge per action (R16).
 4. T2: `bones/platform.py` and `bones/scope.py`. Make `tests/unit/test_scope_regression.py` green in both modes without weakening any test. Add the race test (a thread swaps a directory for a symlink while resolving) and Property P3.
 5. T3 `fsstate` and `simulate`; T4 `ioops` and `journal`; T5 `vault`; T6 `engine` (undo, E3 verification, LIFO undo rule); T7 and T7b crash recovery and the exhaustive disk-model crash tests; T8 atomic plans; T9 `summary`; T12 planners and evil corpus; T15 `fuzz`; T19 mutation testing; T18 replace every "earlier prototype" number with a number from a run here.
 6. ORBIT O1-O7, O11, O12, O14, then X1, X2, X4, X6 (proof, scorecard, chaos, mutants).
 7. P1: T10, T11a, T11, T14, T20-T23, T16 (MCP), Second Chance B-1..B-8, B-10, X3, X5.
-8. Checkpoint at the end of day 3 (2026-11-29 if day 1 is 2026-11-27): if Second Chance is not solid, tell the owner; the project switches to Frankenstein with one polished app.
+8. Quality gate for Second Chance: done when the simulated provider works end to end, its property tests pass and the app runs with one command; if it cannot meet that, tell the owner and propose options.
 
 ## 5. Decisions already taken (do not reopen without a reason)
 - R1-R14 mirror CONTRACT section 9 items 1-14; R15-R29 are additions. No original ID (R1-R21, A1-A14, B1-B12, P-1..P-7) has been removed.
@@ -71,10 +71,10 @@ Source of truth: the `tasks.md` of each spec. Do one task at a time, run `make t
 ## 6. Open decisions and unverified items
 1. Which OS the IDE runs on (see section 3).
 2. `LICENSE` holder name.
-3. Hosting: which free host stays up until 2027-01-29. Probe `openat2` and `renameat2` on it at first deploy and log the result (R22).
+3. Hosting: which free host stays up for the whole judging period stated in the rules. Probe `openat2` and `renameat2` on it at first deploy and log the result (R22).
 4. Final project names (BONES, ORBIT, Second Chance are working names).
-5. Eligibility: confirm in your own records that the earlier prototype and the first spec drafts were written after 2026-10-30 (the write-up outline has a `[confirm]` marker). If any of it predates that date, ask the organisers.
-6. The submission deadline (2026-12-04, 2:00 PM Pacific) and the Kiro credits request deadline (2026-12-01, noon Pacific) in `docs/SUBMISSION_CHECKLIST.md` are from the files you supplied. The official page could not be fetched from the Web session (HTTP 403), so they are not verified. Re-read the official rules.
+5. Eligibility: confirm in your own records that the earlier prototype and the first spec drafts were written after the date the rules give (the write-up outline has a `[confirm]` marker). If any of it predates that date, ask the organisers.
+6. The submission and credit-request requirements in `docs/SUBMISSION_CHECKLIST.md` come from the files you supplied. The official page could not be fetched from the Web session (HTTP 403), so they are not verified. Re-read the official rules.
 7. Linter defaults (R26): 40% of entries or 25% of bytes. Change them in the spec if you disagree.
 8. MCP SDK: check the current package name and API in Kiro's MCP docs before T16.
 9. Auditor custom agent and Kiro Powers: P2, only if useful; report "not useful" honestly.

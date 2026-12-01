@@ -1,62 +1,64 @@
-# Plan (corrected 2026-11-30, from the real repository state)
+# Plan: ordered tasks and quality gates
 
-This replaces the proposed "fix, change and add plan". Source of truth for requirements stays `.kiro/specs/*`; where this file and a spec differ, the spec wins and this file is wrong. Decisions below are the owner's, recorded in `docs/BUILD_LOG.md` (row "Spec change").
+Source of truth for requirements stays `.kiro/specs/*`; where this file and a spec differ, the spec wins and this file is wrong. The rules for how work is done are in `.kiro/steering/working-agreement.md` and `.kiro/steering/honesty.md`. A task is finished when its gate is met, and nothing is cut, reordered or lowered on its own. If a gate cannot be met, say so, give options and wait for the owner.
 
-## 1. State at the start of this plan
-| Item | State | Evidence |
+## 1. Done (evidence: `docs/BUILD_LOG.md`, `make test-all`)
+| Task | What exists | Gate that was met |
 |---|---|---|
-| T0 errors, Hypothesis profiles | done | commit `2d09c03` |
-| T1 closed action schema, Property P9 | done | commit `6098f72` |
-| T2 platform probe, Scope (fdwalk and kernel), race test, Property P3 | done | commit `108c7f3`; 87 regression tests green in both modes |
-| T17 hooks | files and scripts done; only the shell guard has been seen firing in the IDE | `docs/BUILD_LOG.md` rows of 2026-11-30 |
-| Spec change (floor 3.10, Second Chance cut, T7b conditional, truncation limit) | done | commit `47c42fb` |
-| Test suite | 366 passed on Python 3.10.12 and on 3.11.16 | `make test-all` |
-| Nothing else | no simulator, journal, vault, engine, planners, fuzz, apps, MCP server, Dockerfile | `ls bones apps mcp` |
+| T0 | `bones/errors.py`, Hypothesis profiles (`default`, `fast`, `ci`) | `Rejected` refuses an empty rule |
+| T1 | `bones/actions.py`: closed schema, control and risk badge per action | Property P9; HARD_GATE not expressible |
+| T2 | `bones/platform.py`, `bones/scope.py`: fdwalk and kernel modes, race test | 87 regression tests green in both modes; Property P3 |
+| T3 | `bones/fsstate.py`, `bones/simulate.py` | Property P2 (generator produces `..`, sibling prefixes, symlinks, long names, Unicode, umask); 7 of 7 planted simulator bugs killed |
+| T4 | canonical journal format in design.md, `bones/ioops.py`, `bones/journal.py` | Property P8: edit, delete, reorder and truncate all fail verification; 8 of 8 planted journal bugs killed (7 by P8, 1 by a unit test) |
+| T17 | hook files and scripts | Only the shell guard has been seen firing in the IDE; the rest are open until the Hooks panel's Test output is seen |
 
-## 2. Ground rules (from `.kiro/steering/honesty.md`, unchanged)
-- Every number comes from a real run, with its command and seed. Earlier prototype numbers are not evidence for this repo.
-- `_reference/` is design reference only: no copied code.
-- Never delete, weaken or skip a property test to get green. If a requirement is wrong, change the spec first and say why in the BUILD_LOG.
-- Ask before changing scope, adding a dependency or weakening a requirement.
-- Python floor 3.10. No feature newer than 3.10. Run the suite on 3.10 and 3.11 (`make test-all`).
-- Each task: failing test first, implementation, `make test`, a BUILD_LOG row with real counts, commit, report.
-- Do not "Always allow" broad shell patterns.
+## 2. Order of work
+Each task: failing test first, implementation, `make test-all`, mutation check where the spec asks, BUILD_LOG row, commit. Edit and commit are separate steps.
 
-## 3. Order of work (P0)
-Time budget: the stated deadline is 2026-12-04, 2:00 PM Pacific (not verified by me). That is about 3.3 days from the evening of 2026-11-30. The order below is fixed; if time runs short, cut from the bottom of the list, not from the gates.
-
-| # | Task | What | Gate (must be true before the next task) |
+### BONES core (P0)
+| # | Task | What | Quality gate |
 |---|---|---|---|
-| 1 | T3 | `fsstate.py` (E1-E3 snapshots, deep), `simulate.py` (umask injection) | Property P2: the generator produces `..`, sibling-prefix, symlinks, long names, Unicode, existing targets and umask variation; simulator and executor agree on accept/reject and final state. The executor does not exist yet, so P2 first runs against a minimal reference executor written for the test (labelled as such) and is re-pointed at the engine in T6 |
-| 2 | T4 | Write the canonical journal-entry serialisation into design.md FIRST. Then `ioops.py` (all disk effects), `journal.py` (JSONL, fsync, hash chain, `verify_journal`, scope and rename mode per entry) | Property P8: editing, reordering or removing a MIDDLE entry fails verification. Removing the LAST entries is not detected (documented limit, see CONTRACT section 10) |
-| 3 | T5 | `vault.py`: content-kept trash, capacity check, retention, orphan cleanup | Unit tests; capacity-exceeded refuses before changing anything |
-| 4 | T6 | `engine.py`: validate, simulate, apply, record; undo with conflict policy, folder-mtime restore, E3 verification with the achieved level reported, idempotent undo, LIFO rule | Properties P1, P6, P7, P18; P2 re-pointed at the engine |
-| 5 | T7 | Crash recovery, including orphaned half-written vault copies; random crash points; Property P5 | Recovery plus undo restores E3 or reports a conflict, for random plans and random crash points |
-| 6 | T8 | Atomic plans, Property P4 | A failing step rolls the whole plan back |
-| 7 | T9 | `summary.py`: grouped summaries, confirmation thresholds | Unit tests |
-| 8 | T12 | `planners.py`: RuleBasedOrganizer, EvilPlanner with the evil corpus, Property P14 | Every evil-corpus plan is rejected with a named rule or is harmless |
-| 9 | T15 / X1 | `bones/fuzz.py`, `make fuzz` writes `docs/scorecard.json` (date, command, seed, commit, scope mode, rename mode) | The scorecard numbers come from a real run |
-| 10 | T19 / X6 | 5 to 8 planted bugs, `make mutants`, killed/total in the scorecard | Survivors reported as test gaps |
-| 11 | ORBIT O1-O7, O11, O12, O14 | One polished app: diff view, approve, run, verified undo, hosted sandbox, evil planner panel, crash recovery on start, README, Dockerfile (Python 3.11), deploy | The deployed URL is tested, not just local |
-| 12 | X2, X4 | Chaos endpoint, scorecard page with limits beside the numbers | |
-| 13 | T18 | Update CONTRACT, REAL_VS_SIMULATED, BUILD_LOG from real results; replace or remove every "earlier prototype" number | No unlabelled prototype number remains |
+| 1 | T5 | `vault.py`: content-kept trash, capacity check, retention, orphan cleanup | A plan that does not fit is rejected before anything changes; orphan copies are removed |
+| 2 | T6 | `engine.py`: validate, simulate, apply, record; undo with conflict policy, restore folder mtimes, E3 verification with the achieved level reported, idempotent undo, last-in-first-out | Properties P1, P6, P7, P18 pass. Then P1, P2, P6 and P7 are re-pointed at the real engine; `tests/reference_executor.py` stays only as a cross-check |
+| 3 | T7 | Crash recovery, including orphaned half-written vault copies; random crash points | Property P5: recover then undo restores E3 or reports a conflict |
+| 4 | T7b | `CrashSimOps` disk model; every crash point of every plan of up to 3 actions | Property P15; every result is labelled "against our disk model, not real hardware" |
+| 5 | T8 | Atomic plans | Property P4: a failing step rolls the whole plan back |
+| 6 | T9 | `summary.py`: grouped summaries, confirmation thresholds | Unit tests |
 
-## 4. If time remains (in this order)
-1. T7b: `CrashSimOps` and exhaustive crash points for plans up to 3 actions, Property P15. Results are labelled "against our disk model, not real hardware". Only after T7 is green. If it is not built, README and CONTRACT say so.
-2. T20 state root, T21 linter, T22 approval token, T23 receipts (the journal head anchor itself moved into T4 on 2026-11-30), T11a/T11 Ed25519 and policy, T16 MCP server (check the current MCP docs before writing), T14 timeline, X3, X5.
-3. P2: masking (T13), local mode (O8), consent (O9).
+### BONES core (P1)
+| # | Task | What | Quality gate |
+|---|---|---|---|
+| 7 | T10 | `commit.py`: StagedCommit state machine, injectable clock, provider port (`stage`, `commit`, `cancel`, `refund`, `status`), idempotency | Property P10: commits at most once, never after cancel. A captured payment is a refund, never "undo" |
+| 8 | T11a, T11 | Pure-Python Ed25519 checked against the RFC 8032 vectors; signed policy with a pinned public key | Property P12: an unsigned or modified policy is refused |
+| 9 | T12 | `planners.py`: Planner interface, RuleBasedOrganizer, EvilPlanner and its corpus | Property P14: every evil-corpus plan is rejected with a named rule or is harmless |
+| 10 | T14 | `timeline.py` | Unit tests |
+| 11 | T15 / X1 | `python -m bones.fuzz --trials N --seed S --out FILE`; `make fuzz` writes `docs/scorecard.json` | Numbers come from a real run with seed, command and commit |
+| 12 | T19 / X6 | `tests/mutation/`, `make mutants`, 5 to 8 planted bugs | killed/total goes into the scorecard; every survivor is reported as a test gap |
+| 13 | T20 to T23 | Manifest and state root; plan linter; approval token; receipts and standalone verifier | Properties P17, P16 and the receipt tests pass |
+| 14 | T16 | `mcp/bones_mcp.py` (check the current MCP docs for the SDK name and API first) | No approval tool in the tool list; the agent credential gets 403 on the approve route; Origin and CSRF checks pass |
 
-## 5. Cut (not built, not claimed)
-Second Chance and the STAGED_COMMIT machinery (T10, R15, B-tasks); the "third app" idea; adapter conformance kit; SQLite adapter; selective undo; second restore path; Merkle tree; diagnose view; voice; PayPal sandbox provider. The STAGED_COMMIT control still exists in the action vocabulary but nothing implements it.
+### Apps and proof
+| # | Task | What | Quality gate |
+|---|---|---|---|
+| 15 | ORBIT (O1 to O7, O11, O12, O14) | Plan as a diff, approve, run, verified undo, hosted sandbox, evil planner panel, crash recovery on start, README, Dockerfile (Python 3.11) | The app runs with one command; the deployed URL is tested, not just the local one; keyboard operable, high contrast, reduced motion respected, a persistent "Sandbox" badge |
+| 16 | Second Chance (B-tasks) | Payments with a cancel window on the simulated provider | **Done when the simulated provider works end to end, its property tests pass, and the app runs with one command.** Every simulated part is labelled "Simulated provider". If it cannot meet this, tell the owner and propose options |
+| 17 | X2, X3, X4, X5 | Chaos endpoint, attack panel, scorecard page with limits beside the numbers, replay by seed | Pages show real runs only |
+| 18 | Hosting and T18 | Free host, Dockerfile, probe of `openat2` and `renameat2` on the host; update CONTRACT, REAL_VS_SIMULATED and BUILD_LOG from real results; replace or remove every "earlier prototype" number | No unlabelled prototype number remains |
 
-## 6. Open items for the owner
-1. `LICENSE` still reads `[YOUR NAME]`; the reply was the literal placeholder. A real name is needed.
-2. Category: with one app, is this still Skeleton Crew, or should it be submitted as Frankenstein? Re-read the rules page and tell me what it says about the number of apps.
-3. Confirm from your own records that the prototype and first spec drafts date from after 2026-10-30.
-4. Hosting: which free host stays up until 2027-01-29.
-5. Final project names.
-6. Create the hooks in the Hooks panel and report what the Test panel shows (payload shape, trigger names `PostFileSave` and `PostTaskExec`, the `askAgent` action type).
-7. Linter defaults (R26) if T21 is reached; MCP SDK name before T16.
+### P2
+Masking (T13), local mode (O8), consent (O9), the Auditor custom agent.
 
-## 7. Environments
-- `.venv` (Python 3.10.12) and `.venv311` (Python 3.11.16, from `~/.local/bin/python3.11`), both git-ignored. Create with `python3.10 -m venv .venv` and `~/.local/bin/python3.11 -m venv .venv311`, then `pip install -r requirements.txt` in each. `make test-all` runs both.
+## 3. Not built (and not claimed)
+Adapter conformance kit; SQLite adapter; selective undo; second restore path; Merkle tree; diagnose view; voice; PayPal sandbox provider; the "third app" idea (externally registered executors would weaken the closed schema of R1 and R10).
+
+## 4. Open items for the owner
+1. `LICENSE` holder name: the copyright line currently reads `<<FILL your name>>`, a placeholder. A real name is needed.
+2. Hooks: create hooks 4, 6, 1, 2 and 5 in the Hooks panel and report what its Test panel shows (payload shape; the trigger names `PostFileSave` and `PostTaskExec`; the `askAgent` action type).
+3. Hosting: which free host stays up for the whole judging period stated in the rules.
+4. Final project names.
+5. Confirm from your own records that the prototype and the first spec drafts fall inside the window the rules allow.
+6. Linter defaults (R26): 40% of entries or 25% of bytes.
+7. `.kiro/settings/mcp.json` exists but is untracked and disabled; T16 says it should not exist before the server does. Keep or delete?
+
+## 5. Environments
+`.venv` (Python 3.10) and `.venv311` (Python 3.11), both git-ignored. Create them with `python3.10 -m venv .venv` and `~/.local/bin/python3.11 -m venv .venv311`, then `pip install -r requirements.txt` in each. `make test-all` runs both; `make test` and `make props` use `.venv` when it exists.
