@@ -394,3 +394,59 @@ def test_a_new_plan_is_accepted_right_after_restarting_over_an_interrupted_undo(
     scope, engine = restart(base)
     assert "undoing" not in statuses(engine).values()
     assert engine.apply(plan({"op": "mkdir", "path": "next"})).status == "applied"
+
+
+# --- found by P5 on Python 3.10: a crash between creating a file and chmod-ing it, under a restrictive umask -------------------
+
+def test_a_stale_read_only_anchor_temp_file_does_not_block_the_next_write(world):
+    base, root = world
+    scope, engine = make_engine(base)
+    stale = base / "state" / "journal.head.tmp"
+    stale.write_text("left by a crash")
+    os.chmod(stale, 0o400)                       # what a file created under umask 0o222 looks like before its chmod
+    assert engine.apply(plan(MKDIR)).status == "applied"
+    assert not stale.exists() or stale.read_text() != "left by a crash"
+
+
+def test_a_journal_created_read_only_by_a_crash_can_be_opened_again(world):
+    base, root = world
+    scope, engine = make_engine(base)
+    engine.close()
+    scope.close()
+    os.chmod(base / "state" / "journal.jsonl", 0o400)      # created under umask 0o222, crashed before the chmod
+    scope, engine = restart(base)
+    assert engine.apply(plan(MKDIR)).status == "applied"
+    assert (os.stat(base / "state" / "journal.jsonl").st_mode & 0o600) == 0o600
+
+
+def test_restrictive_umask_and_a_crash_at_every_operation_of_the_first_plan(tmp_path):
+    """The P5 failure, made exhaustive for one small plan: umask 0o222 and a crash before every disk operation."""
+    import shutil
+    probe = tmp_path / "probe"
+    probe.mkdir()
+    build_world(probe)
+    old = os.umask(0o222)
+    try:
+        _, count = dry_run(probe, plan(TRASH_PHOTOS))
+    finally:
+        os.umask(old)
+    shutil.rmtree(probe)
+    for k in range(count + 1):
+        base = tmp_path / f"r{k}"
+        base.mkdir()
+        build_world(base)
+        with __import__("bones.scope", fromlist=["Scope"]).Scope(base / "tree") as s0:
+            before = take(s0)
+        old = os.umask(0o222)
+        try:
+            crash_apply(base, plan(TRASH_PHOTOS), crash_at=k)
+            scope, engine = restart(base)
+        finally:
+            os.umask(old)
+        try:
+            assert engine.last_recovery.needs_attention == (), f"crash before operation {k}"
+            assert engine.undo().status in ("undone", "noop")
+            assert before.diff(take(scope), "E3") == [], f"crash before operation {k} under umask 0o222"
+        finally:
+            engine.close()
+            scope.close()

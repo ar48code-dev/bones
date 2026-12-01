@@ -111,7 +111,10 @@ def test_p6_a_change_after_the_plan_is_preserved_and_reported(spec, data, umask,
             os.chmod(target, 0o755)                                  # (under a restrictive umask the plan's folder is read-only)
             (target / "mine.txt").write_text("the user's own file")  # the user adds a file to the folder the plan made
         elif op == "chmod":
-            new_mode = data.draw(st.sampled_from([m for m in (0o600, 0o644, 0o755, 0o640, 0o666) if m != (target.stat().st_mode & 0o777)]))
+            # not the plan's result, and not the ORIGINAL mode either: a user who puts the original back leaves nothing to undo
+            # and nothing at risk, which the engine (since T7) correctly reports as undone, not as a conflict
+            avoid = {target.stat().st_mode & 0o777, intents[-1].data["old_mode"]}
+            new_mode = data.draw(st.sampled_from([m for m in (0o600, 0o644, 0o755, 0o640, 0o666) if m not in avoid]))
             os.chmod(target, new_mode)
         else:                                                        # move or copy: the user edits the result
             if target.is_symlink():

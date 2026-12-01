@@ -50,10 +50,15 @@ MUTANTS: dict[str, tuple[str, str, str]] = {
 NO_MTIME = "E1 undo does not restore folder modification times"
 
 
+LAST_OUTPUT = ""
+
+
 def run_tests(workdir: str, targets: list[str], extra: list[str]) -> tuple[int, str]:
     result = subprocess.run([PY, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-x", *targets, *extra], cwd=workdir,
                             capture_output=True, text=True)
     out = result.stdout + result.stderr
+    global LAST_OUTPUT
+    LAST_OUTPUT = out
     # an error raised by the runtime itself (bones.errors.*) is also a legitimate kill: the code under test misbehaved
     markers = ("AssertionError", "DID NOT RAISE", "assert ", "bones.errors.")
     # Hypothesis prints several distinct failures as a group with a leading "|", so the marker is matched anywhere in the line

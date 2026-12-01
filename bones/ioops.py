@@ -21,6 +21,16 @@ _FILE_MODE = 0o600
 _DIR_MODE = 0o700
 
 
+def _open_exact(path: str, flags: int, mode: int, dir_fd: int | None = None) -> int:
+    """os.open that creates the file with exactly `mode`, whatever the umask, from the moment it exists. (Creating with a mode and
+    chmod-ing afterwards leaves a window in which a crash leaves a file the next start cannot write: found by P5 under umask 0o222.)"""
+    old = os.umask(0)
+    try:
+        return os.open(path, flags, mode, dir_fd=dir_fd)
+    finally:
+        os.umask(old)
+
+
 class Ops:
     # --- generic -------------------------------------------------------------------------------------------------
     def makedirs(self, path: str, mode: int = _DIR_MODE) -> None:
@@ -81,11 +91,14 @@ class Ops:
         When the file is created, the directory is fsynced so the name itself is durable."""
         created = False
         try:
-            fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, _FILE_MODE)
-            os.fchmod(fd, _FILE_MODE)  # the umask must not turn our own file read-only
+            fd = _open_exact(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, _FILE_MODE)
             created = True
         except FileExistsError:
-            fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_NOFOLLOW | os.O_CLOEXEC)
+            try:
+                fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_NOFOLLOW | os.O_CLOEXEC)
+            except PermissionError:  # a file of ours that an interrupted older start left read-only: we own it, so make it writable
+                os.chmod(path, _FILE_MODE)
+                fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_NOFOLLOW | os.O_CLOEXEC)
         try:
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
@@ -146,8 +159,8 @@ class Ops:
         os.symlink(target, name, dir_fd=dir_fd)
 
     def create_at(self, dir_fd: int, name: str, mode: int = _FILE_MODE) -> int:
-        """Create a NEW file (fails if the name exists); returns a write-only fd."""
-        return os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, mode, dir_fd=dir_fd)
+        """Create a NEW file (fails if the name exists); returns a write-only fd. Born with exactly `mode` (the umask is ignored)."""
+        return _open_exact(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, mode, dir_fd)
 
     def chmod_at(self, dir_fd: int, name: str, mode: int) -> None:
         os.chmod(name, mode, dir_fd=dir_fd)
@@ -254,8 +267,13 @@ class Ops:
         self.fsync_dir(os.path.dirname(path) or ".")
 
     def open_trunc(self, path: str) -> int:
-        """Create or truncate `path` for writing (never through a symlink)."""
-        return os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW | os.O_CLOEXEC, _FILE_MODE)
+        """Create or truncate `path` for writing (never through a symlink). A leftover read-only file of ours is replaced."""
+        flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW | os.O_CLOEXEC
+        try:
+            return _open_exact(path, flags, _FILE_MODE)
+        except PermissionError:   # a stale temporary file from an interrupted write, created read-only under a restrictive umask
+            os.chmod(path, _FILE_MODE)
+            return _open_exact(path, flags, _FILE_MODE)
 
     def rename_path(self, old: str, new: str) -> None:
         os.rename(old, new)

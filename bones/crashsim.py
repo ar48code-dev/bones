@@ -114,6 +114,39 @@ class CrashSimOps(Ops):
         return fd
 
 
+def _follow_rename(ops: "CrashSimOps", old: str, new: str) -> None:
+    """A renamed file or folder keeps its unsynced bytes: move the tracking entries to the new names."""
+    prefix = old.rstrip("/") + "/"
+    for table in (ops.synced,):
+        for path in [p for p in table if p == old or p.startswith(prefix)]:
+            table[new + path[len(old):]] = table.pop(path)
+    for path in [p for p in ops.written if p == old or p.startswith(prefix)]:
+        ops.written.discard(path)
+        ops.written.add(new + path[len(old):])
+
+
+def _fd_dir(fd: int) -> str | None:
+    try:
+        return os.readlink(f"/proc/self/fd/{fd}")
+    except OSError:
+        return None
+
+
+def _rename_path(self: "CrashSimOps", old: str, new: str) -> None:
+    self._before("rename_path")
+    Ops.rename_path(self, old, new)
+    if self.armed:
+        _follow_rename(self, os.path.abspath(old), os.path.abspath(new))
+
+
+def _rename_noreplace(self: "CrashSimOps", old_dir_fd: int, old: str, new_dir_fd: int, new: str) -> None:
+    self._before("rename_noreplace")
+    old_dir, new_dir = _fd_dir(old_dir_fd), _fd_dir(new_dir_fd)
+    Ops.rename_noreplace(self, old_dir_fd, old, new_dir_fd, new)
+    if self.armed and old_dir and new_dir:
+        _follow_rename(self, os.path.join(old_dir, old), os.path.join(new_dir, new))
+
+
 def _counted(name: str):
     original = getattr(Ops, name)
 
@@ -125,6 +158,8 @@ def _counted(name: str):
     return wrapper
 
 
+CrashSimOps.rename_path = _rename_path
+CrashSimOps.rename_noreplace = _rename_noreplace
 for _name in MUTATING:
     if _name not in CrashSimOps.__dict__:
         setattr(CrashSimOps, _name, _counted(_name))

@@ -409,3 +409,22 @@ def test_the_runtimes_own_files_do_not_depend_on_the_umask(tmp_path, umask):
                 assert os.stat(os.path.join(dirpath, name)).st_mode & 0o600 == 0o600, name
     finally:
         os.umask(old)
+
+
+def test_a_user_who_restores_the_original_state_leaves_nothing_to_undo(tmp_path):
+    """Since T7 an inverse first asks whether the disk already looks as undo would leave it. That is not a conflict: no change of
+    the user's is at risk. (Found by P6 on Python 3.10: the user set a chmod'ed file back to its original mode.)"""
+    root, scope, engine = make_world(tmp_path)
+    before = take(scope)
+    engine.apply(plan(CHMOD))
+    os.chmod(root / "docs" / "b.txt", 0o644)               # the original mode, put back by hand
+    result = engine.undo()
+    assert result.status == "undone" and result.steps[0].result == "undone" and "already" in result.steps[0].detail
+    assert before.diff(take(scope), "E2") == []
+
+
+def test_a_user_who_deletes_the_folder_the_plan_made_leaves_nothing_to_undo(tmp_path):
+    root, scope, engine = make_world(tmp_path)
+    engine.apply(plan(MKDIR))
+    os.rmdir(root / "archive")
+    assert engine.undo().status == "undone"

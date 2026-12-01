@@ -553,6 +553,9 @@ class Engine:
         else:
             if d["op"] == "trash":
                 self.vault.discard(d["vault_id"])
+            # whatever a cut-short effect (or a lost directory entry) did to the folders' times, put the recorded ones back:
+            # found by P15, where the disk model removed an unsynced copy but left its folder's changed mtime
+            self._restore_touched_mtimes(d["touched_dirs"])
             action = "discarded"
         self.journal.append("recovered", {"plan_id": plan_id, "step": index, "action": action, "note": note, "orphans_removed": []})
         return verdict, note
