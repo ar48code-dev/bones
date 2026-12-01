@@ -70,6 +70,32 @@ Two files in a state directory that lies OUTSIDE every scope: `journal.jsonl` (a
 
 **Limits (state them wherever the journal is mentioned).** The chain is unkeyed. Anyone who can write both files can rewrite the whole history and recompute every hash and the anchor, and verification will pass; this is tamper-EVIDENT against accidental damage and naive edits, not tamper-proof against the machine's own user. A forged record appended to a journal that is one record behind its anchor passes as `unanchored=1`. Receipts (T23) with an Ed25519 signature, and an anchor kept somewhere the writer cannot reach, would raise the bar; neither exists yet.
 
+## Journal record kinds and the engine's protocol (T6; R4-R9, R14, R29)
+The journal's `kind` field takes these values. `data` always carries `plan_id`; step records carry `step` (0-based index in the plan). Paths are canonical relative paths as returned by `Scope.resolve` (`"."` is the scope root). A "signature" is a hex SHA-256 over the E2 view (kind, mode, content digest or link text, and for folders the signatures of everything below, never modification times) of one object and its subtree, so mtime-only changes are not conflicts but content, mode or structure changes are.
+
+| kind | when | `data` (besides `plan_id`) |
+|---|---|---|
+| `plan_begin` | after validation, simulation and the vault capacity check, before any change | `intent`, `planner`, `steps` (count), `plan` (the validated actions), `pre_snapshot` {`file`, `sha256`, `entries`} (the full pre-plan snapshot is stored in `snapshots/<plan_id>.pre.json`, written atomically BEFORE this record), `vault_bytes` (bytes the plan will move into the vault), `umask` |
+| `intent` | before each step's effect | `step`, `op`, `action`, `src`/`dst`/`path` (canonical), `pre` (signature of the object before), `touched_dirs` (`{path: mtime_ns}` of every folder whose modification time the step will change, read before the change), `old_mode` (chmod), `vault_id` (trash). **Everything needed to reverse the step is here and is durable before the effect starts (R5).** |
+| `done` | after the step's effect | `step`, `post` (signature of the object the step left, at its new location) |
+| `step_failed` | an effect or a precondition failed | `step`, `error` (short text); the plan is `failed`; earlier steps stay done until rolled back (T8) or undone |
+| `plan_end` | all steps done | `steps_done` |
+| `plan_aborted` | T8: a step failed and the earlier steps were rolled back | `failed_step`, `rolled_back` (true when verified), `level`, `reason` |
+| `undo_begin` | undo accepted (it is the most recent plan not yet undone, R29) | |
+| `undone` | one step reversed | `step` |
+| `conflict` | the object no longer matches what the plan left (R8) | `step`, `reason`, `expected` (signature), `found` (signature or `null`); the user's change is preserved; undo stops here |
+| `undo_end` | undo finished or stopped | `status` (`undone` or `blocked`), `level` (`E3`, `E2`, `E1` or `null`), `reason` (when below E3), `differences` (at most 5 lines) |
+| `recovered` | T7: restart found an unfinished step | `step`, `action` (`finished` or `discarded`), `orphans_removed` |
+
+**State of a plan, derived by replaying the journal:** `open` (plan_begin without plan_end, plan_aborted or step_failed), `applied` (plan_end), `failed` (step_failed), `aborted` (plan_aborted), `undoing` (undo_begin without undo_end), `blocked` (undo_end with status `blocked`), `undone` (undo_end with status `undone`). **R29:** undo is accepted only for the most recent plan whose state is not `undone`/`aborted`; anything else is refused with the list of later plans that must be undone first. **R14:** undo of a plan whose state is `undone` changes nothing and writes no record.
+
+**Order of every step (R5):** (1) re-resolve the paths and read the pre-state; (2) append `intent` (fsync); (3) perform the effect through `ioops.Ops`; (4) append `done` (fsync). For `trash` the vault copy is written and fsynced between (2) and (3) and the original is removed last, so a crash leaves either the original intact (copy to be discarded) or the original gone with a complete copy.
+
+**Undo of one step (inverse):** check the object against `post` (conflict if it differs, R8); check the destination of the inverse is free; perform the inverse through `Ops`; restore each recorded `touched_dirs` modification time (so E3 holds); append `undone`. Undo walks the plan's steps last to first (LIFO).
+**After undo:** re-read the whole scope and compare it with the stored pre-plan snapshot; report the highest level that matches (E3, E2, E1) and, when below E3, the first differences (R7, R9). Never report full restoration unless verification passed.
+
+**Vault (T5; R12).** `<state>/vault/<id>/manifest.json` plus `<id>/data/` (the copied tree, owner-only modes; the real modes and modification times are in the manifest). A copy in progress lives in `<id>.partial` and is renamed to `<id>` only after every file and folder is fsynced and the manifest is written (so a `.partial` entry is always an orphan to remove). Capacity: the plan is rejected before any change when `used + needed` exceeds the configured maximum or the file system's free space (`R12.vault_capacity`). Retention: items of plans that can still be undone are never purged; `retention` only removes leftovers (restored or aborted items) older than the setting.
+
 ## State root (R23, P1)
 Canonical manifest line per entry, sorted by raw path bytes: `path \0 kind \0 size \0 mode \0 mtime_ns \0 (link_target | content_sha256)`. State root = SHA-256 of all lines. `stat` mode hashes content only for touched objects, with a cache keyed by (inode, size, mtime_ns); `deep` hashes everything and is the default for the hosted sandbox, fuzz and tests. P0 verification compares full snapshots at E1/E2/E3; the state root is a compact digest of the same data shown in receipts and the UI.
 
