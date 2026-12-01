@@ -43,7 +43,7 @@ Time budget: the stated deadline is 2026-12-04, 2:00 PM Pacific (not verified by
 
 ## 4. If time remains (in this order)
 1. T7b: `CrashSimOps` and exhaustive crash points for plans up to 3 actions, Property P15. Results are labelled "against our disk model, not real hardware". Only after T7 is green. If it is not built, README and CONTRACT say so.
-2. T20 state root, T21 linter, T22 approval token, T23 receipts with the journal head anchor (this is what would let `verify_journal` detect tail truncation), T11a/T11 Ed25519 and policy, T16 MCP server (check the current MCP docs before writing), T14 timeline, X3, X5.
+2. T20 state root, T21 linter, T22 approval token, T23 receipts (the journal head anchor itself moved into T4 on 2026-11-30), T11a/T11 Ed25519 and policy, T16 MCP server (check the current MCP docs before writing), T14 timeline, X3, X5.
 3. P2: masking (T13), local mode (O8), consent (O9).
 
 ## 5. Cut (not built, not claimed)

@@ -40,6 +40,36 @@ tests/mutation/             planted bugs + runner (`make mutants`)      (R25)
 ## Crash model and exhaustive testing (R24)
 All side effects go through `ioops.Ops` (write, fsync, rename, mkdir, chmod, copy, remove). `CrashSimOps` records each operation, can stop at operation `k`, and then builds the "post-crash disk" from the model: file-system changes up to `k` persist in order; journal bytes appended since the last fsync are kept, dropped or cut mid-record; vault bytes written since the last fsync are absent or truncated. The harness enumerates every `k` and every model branch for plans of up to 3 actions, and samples random plans and points for larger ones. The engine must fsync the intent record before the effect, so a model branch that drops an un-fsynced intent while keeping the effect is exactly what a mutant "skip the fsync" should expose. Output is always labelled "against our disk model, not real hardware".
 
+## Journal file format (T4; R5, R13, R22)
+Two files in a state directory that lies OUTSIDE every scope: `journal.jsonl` (append-only) and `journal.head` (the anchor).
+
+**Record.** One JSON object per line. Fields, with their types:
+| field | type | meaning |
+|---|---|---|
+| `v` | int | format version, `1` |
+| `seq` | int | 0, 1, 2, ... with no gaps; equals the line index |
+| `ts_ns` | int | injected clock (R21), nanoseconds |
+| `scope_mode` | str | `kernel` or `fdwalk` (R22) |
+| `rename_mode` | str | `atomic` or `locked` (R22) |
+| `kind` | str | `[a-z_]{1,32}`; the engine defines the vocabulary (intent, done, undone, ...) |
+| `data` | object | free JSON: strings, integers (absolute value below 2^63), booleans, null, lists, objects with string keys. **No floats** (no NaN, no infinities): use integers (nanoseconds) or strings. Bytes are hex strings |
+| `prev` | str | hex SHA-256 of the previous record (`0` repeated 64 times for `seq` 0) |
+| `hash` | str | hex SHA-256 as defined below |
+
+**Canonical encoding** (one function, used for hashing and for writing, never anything else):
+`json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False)` encoded as ASCII. So: keys sorted by code point at every nesting level (for a record that is the order `data, hash, kind, prev, rename_mode, scope_mode, seq, ts_ns, v`); no whitespace; every non-ASCII character is written as a `\uXXXX` escape (surrogate pairs for characters above U+FFFF), which also makes file names that are not valid UTF-8 (Python `surrogateescape`) round-trip losslessly. No Unicode normalisation of any kind.
+
+**Hash input.** `hash = hex(SHA-256(b"bones-journal-v1\n" + canonical(record without the "hash" field)))`. `prev` is inside the hashed object, which is what chains the records.
+
+**On disk.** Each line is `canonical(record with hash) + b"\n"`. A record is at most 65536 bytes including the newline (larger is refused before anything is written). Append = one `write` on a file opened `O_APPEND`, then `fsync` of the file (and of the directory when the file is created). One writer at a time: the journal holds `flock(LOCK_EX)` on the file; a second opener gets `Conflict`.
+
+**Anchor.** `journal.head` holds `canonical({"count": N, "head": hash_of_record_N-1, "v": 1})` plus a newline, replaced atomically (write a temporary file, `fsync`, `rename`, `fsync` of the directory). Order of every append: record written and fsynced FIRST, anchor second. A crash between the two leaves the anchor exactly one record behind, which is allowed (reported as `unanchored=1`); two or more behind is a failure. The anchor is what detects removal of the LAST records, which a hash chain alone cannot.
+
+**`verify_journal` fails (names the first bad record and the reason) when:** a line is not valid UTF-8 or JSON, has duplicate keys, is not a JSON object, has a missing or unexpected field or a wrong type, is not byte-identical to its own canonical encoding (so whitespace or key-order edits are caught), has `seq` different from its index, has `prev` different from the previous `hash`, has a `hash` that does not match, is empty or blank, or is a duplicate or reordered record; when the file does not end in a newline AND the complete records before it do not match the anchor (a torn last line caused by a crash is reported as `torn_tail`, not as tampering, only when the anchor agrees); when the anchor is unreadable, claims more records than the journal has (truncation), or its `head` differs from the record at `count - 1`; or when more than one record follows the anchored count.
+**Result:** `ok`, `count`, `head`, `unanchored` (0 or 1), `torn_tail`, and a list of problems.
+
+**Limits (state them wherever the journal is mentioned).** The chain is unkeyed. Anyone who can write both files can rewrite the whole history and recompute every hash and the anchor, and verification will pass; this is tamper-EVIDENT against accidental damage and naive edits, not tamper-proof against the machine's own user. A forged record appended to a journal that is one record behind its anchor passes as `unanchored=1`. Receipts (T23) with an Ed25519 signature, and an anchor kept somewhere the writer cannot reach, would raise the bar; neither exists yet.
+
 ## State root (R23, P1)
 Canonical manifest line per entry, sorted by raw path bytes: `path \0 kind \0 size \0 mode \0 mtime_ns \0 (link_target | content_sha256)`. State root = SHA-256 of all lines. `stat` mode hashes content only for touched objects, with a cache keyed by (inode, size, mtime_ns); `deep` hashes everything and is the default for the hosted sandbox, fuzz and tests. P0 verification compares full snapshots at E1/E2/E3; the state root is a compact digest of the same data shown in receipts and the UI.
 
@@ -52,7 +82,7 @@ Runner copies `bones/` to a temp dir, applies one patch (exact text replacement)
 ## Data model (JSON shapes)
 - Action: `{op, ...params}` with `op in {move, mkdir, trash, copy, chmod}` for JOURNAL_UNDO; `op in {authorize_payment}` etc. for STAGED_COMMIT (defined by apps through a registry the skeleton validates). Unknown `op` -> Rejected.
 - Plan: `{plan_id, intent, planner, actions[], created_at}`. Two axes per action (R16): `control` (JOURNAL_UNDO | STAGED_COMMIT | HARD_GATE, primary field, drives behavior) and `risk_badge` (FULLY_REVERSIBLE | PARTIALLY_REVERSIBLE | NO_UNDO, display only). Plan risk badge = worst action badge.
-- JournalEntry: `{seq, plan_id, action, touched_dirs{path: mtime_ns}, pre_sig, post_sig, old_mode?, vault_id?, status: intent|done|undone, prev_hash, hash}`.
+- Journal record: see "Journal file format" below. (The earlier one-line `JournalEntry` with an editable `status` field is replaced: a chain is append-only, so `intent`, `done` and `undone` are separate records that refer to the same action.)
 - StagedCommit: `{commit_id, plan_id, kind, payload, state, window_ends_at, provider_ref?, idempotency_key, history[]}`.
 - Receipt: `{plan_id, intent, steps[{action, before_hash, after_hash, result}], started, finished, prev_receipt_hash, hash, sig}` where `sig` is an Ed25519 signature over `hash`.
 - Policy: `{version, scope_roots[], protected_paths[], limits{}, allowlists{}, created_at, sig}` with an Ed25519 `sig`. The private key is a file with mode 0600 outside the repo; the public key is pinned separately from the policy file (environment variable or user config directory), never stored beside it. Tamper-evident, not tamper-proof against the machine's own user (say so in docs).
