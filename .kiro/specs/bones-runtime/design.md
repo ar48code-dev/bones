@@ -36,6 +36,24 @@ PARTIALLY_REVERSIBLE while pending, NO_UNDO after capture (R16).
 Time and ids (R21): `bones/clock.py` has `system_clock` and `FakeClock`; `bones/ids.py` has `random_ids` and `CounterIds`. They hold no
 module-level state; the engine and `StagedCommit` receive them as constructor arguments.
 
+## Signed policy and protected paths (T11; R2, R17)
+`bones/policy.py`. A policy is JSON: `version` (the integer 1), `scope_roots` (absolute paths), `protected_paths` (relative to the scope root),
+`limits` (integers), `allowlists` (lists of text), `created_at`, and `sig`. `sig` is an Ed25519 signature over `b"bones-policy-v1\n"` plus the
+canonical JSON of every other field (the domain tag stops a policy signature being replayed as a receipt signature).
+- **The public key is pinned**: it comes from the caller or from the environment variable `BONES_POLICY_PUBKEY`, never from the file. No pinned
+  key means refusal. A signed policy is still validated field by field; unknown fields, duplicate JSON keys, files over 1 MiB, and symlinked
+  policy files are refused. All failures raise `PolicyInvalid`.
+- **The private key** is a 32-byte file, mode 0600 whatever the umask, owned by the current user, not a symlink, and refused if it would be created
+  inside the repository. Loading refuses a file readable by others. `generate_key_file` never overwrites.
+- **Limit (say it wherever the policy is mentioned):** tamper-evident, not tamper-proof. Whoever can read the private key, or replace the pinned
+  public key, can issue a policy. The policy hash (`Policy.sha256`, over the signed bytes) is what approval tokens will bind to (R27, T22).
+- **Protected paths are enforced by the engine** (`Engine(..., protected_paths=policy.protected_paths)`), in the simulator and again in the
+  executor at apply time (the disk may have changed since the preview). Rule `R2.protected_path`. A step is refused when a path it names resolves
+  (through the scope's own symlink rules) to a protected path or beneath one, and when it would MOVE or TRASH a folder that contains one. Components
+  are compared one by one, never as string prefixes. Creating a parent folder of a not-yet-existing protected path is allowed. The scope root keeps
+  its own precise refusal (`R3.is_scope_root`). **Undo is never blocked by a protected path**: refusing an undo would strand the user's files.
+- Before T11 the R2 clause "or into a protected path" was written in the requirements but enforced nowhere; this is where it became real.
+
 ## Ed25519 (T11a; R17)
 `bones/ed25519.py` follows RFC 8032 section 5.1 on the curve -x^2 + y^2 = 1 + d x^2 y^2 over GF(2^255 - 19), points in extended coordinates,
 addition law for a = -1. It is NOT constant-time (Python integers). Checked against RFC 8032 section 7.1 TEST 1, 2 and 3 for public key,

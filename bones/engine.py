@@ -20,7 +20,7 @@ import stat
 import time
 import uuid
 from dataclasses import dataclass, field
-from typing import Any, Callable
+from typing import Any, Callable, Iterable
 
 from .actions import Action, Chmod, Copy, Mkdir, Move, Plan, Trash, validate_plan
 from .errors import Conflict, Rejected
@@ -28,7 +28,8 @@ from .fsstate import Snapshot, read_at, signature, snapshot_from_bytes, snapshot
 from .ioops import Ops
 from .journal import Journal, Record, canonical
 from .scope import Scope
-from .simulate import default_enforce_permissions, simulate_plan
+from .policy import normalize_protected
+from .simulate import check_protected, default_enforce_permissions, simulate_plan
 from .summary import Summary, SummaryConfig, summarize
 from .vault import Vault
 
@@ -193,8 +194,9 @@ class Engine:
     def __init__(self, scope: Scope, state_dir: str, *, ops: Ops | None = None, clock: Callable[[], int] = time.time_ns,
                  ids: Callable[[], str] | None = None, vault_max_bytes: int | None = None, vault_retention_ns: int | None = None,
                  enforce_permissions: bool | None = None, recover_on_start: bool = True, rollback_on_failure: bool = True,
-                 summary_config: SummaryConfig | None = None) -> None:
+                 summary_config: SummaryConfig | None = None, protected_paths: Iterable[str] = ()) -> None:
         self.scope = scope
+        self.protected: tuple[tuple[str, ...], ...] = tuple(normalize_protected(p) for p in protected_paths)   # R2, R17; ValueError if malformed
         self.rollback_on_failure = rollback_on_failure
         self.summary_config = summary_config or SummaryConfig()
         self.state_dir = os.path.abspath(state_dir)
@@ -274,7 +276,7 @@ class Engine:
     def _validate_and_simulate(self, plan_dict: Any):
         plan = validate_plan(plan_dict)
         snap = take(self.scope)
-        sim = simulate_plan(snap, plan, umask=_current_umask(), enforce_permissions=self.enforce)
+        sim = simulate_plan(snap, plan, umask=_current_umask(), enforce_permissions=self.enforce, protected=self.protected)
         if not sim.ok:
             bad = sim.steps[sim.failed_step]
             raise Rejected(bad.rule or "R3.rejected", bad.message, step=sim.failed_step)
@@ -381,6 +383,8 @@ class Engine:
         return out
 
     def _prepare(self, plan_id: str, step: int, action: Action) -> dict[str, Any]:
+        if self.protected:
+            check_protected(self.protected, action, self.scope.resolve)    # the live check, in case the disk changed since the preview
         data: dict[str, Any] = {"plan_id": plan_id, "step": step, "op": action.op, "action": action.to_dict()}
         if isinstance(action, Mkdir):
             target = self.scope.resolve(action.path).parts

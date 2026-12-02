@@ -104,11 +104,32 @@ def _with(snap: Snapshot, changes: Mapping[Parts, Entry | None]) -> Snapshot:
     return Snapshot(entries)
 
 
+def check_protected(protected: tuple[Parts, ...], action: Action, resolve) -> None:
+    """R2 / R17: refuse a step that reaches a protected path. `resolve(rel)` returns an object with `.parts` (the path after
+    the scope's own symlink rules), so a link, `..` or redundant slashes cannot hide the target. A step is refused when a path
+    it names is a protected path or lies beneath one, and also when it would MOVE or TRASH a folder that contains a protected
+    path (that would carry the protected object away). Components are compared one by one, never as string prefixes.
+    The simulator and the executor call this same function (R3)."""
+    carries = isinstance(action, (Move, Trash))
+    for name in ("src", "dst", "path"):
+        rel = getattr(action, name, None)
+        if rel is None:
+            continue
+        parts = resolve(rel).parts
+        for guarded in protected:
+            if parts[:len(guarded)] == guarded:
+                raise Rejected("R2.protected_path", f"{rel[:80]!r} is, or is inside, the protected path {rel_of(guarded)!r}")
+            if name != "dst" and carries and parts and len(parts) < len(guarded) and guarded[:len(parts)] == parts:   # the root: R3.is_scope_root says it better
+                raise Rejected("R2.protected_path", f"{rel[:80]!r} contains the protected path {rel_of(guarded)!r}")
+
+
 def simulate_step(snapshot: Snapshot, action: Action, *, umask: int = DEFAULT_UMASK,
-                  enforce_permissions: bool | None = None) -> Snapshot:
+                  enforce_permissions: bool | None = None, protected: tuple[Parts, ...] = ()) -> Snapshot:
     enforce = default_enforce_permissions() if enforce_permissions is None else enforce_permissions
     base = snapshot.without_mtimes()
     where = lambda rel: snapshot.resolve(rel, enforce)  # noqa: E731
+    if protected:
+        check_protected(protected, action, where)
 
     if isinstance(action, Move):
         src, dst = where(action.src), where(action.dst)
@@ -181,14 +202,14 @@ def simulate_step(snapshot: Snapshot, action: Action, *, umask: int = DEFAULT_UM
 
 
 def simulate_plan(snapshot: Snapshot, plan: Plan, *, umask: int = DEFAULT_UMASK,
-                  enforce_permissions: bool | None = None) -> Simulation:
+                  enforce_permissions: bool | None = None, protected: tuple[Parts, ...] = ()) -> Simulation:
     """Apply the plan step by step on predicted snapshots. Stops at the first rejected step."""
     steps: list[StepResult] = []
     states: list[Snapshot] = []
     current = snapshot
     for index, action in enumerate(plan.actions):
         try:
-            current = simulate_step(current, action, umask=umask, enforce_permissions=enforce_permissions)
+            current = simulate_step(current, action, umask=umask, enforce_permissions=enforce_permissions, protected=protected)
         except Rejected as exc:
             steps.append(StepResult(index, False, exc.rule, exc.message))
             break
