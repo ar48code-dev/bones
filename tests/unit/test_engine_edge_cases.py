@@ -88,7 +88,8 @@ def test_a_tampered_pre_snapshot_is_not_trusted(tmp_path):
 
 
 def test_apply_after_a_failed_plan_is_allowed_once_it_is_undone(tmp_path):
-    root, scope, engine = make_world(tmp_path)
+    """The manual path, with automatic rollback switched off (see tests/unit/test_atomic_plans.py for the default)."""
+    root, scope, engine = make_world(tmp_path, rollback_on_failure=False)
 
     class Flaky(type(engine.ops)):
         def mkdir_at(self, dir_fd, name, mode=0o777):

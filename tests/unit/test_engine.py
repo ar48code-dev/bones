@@ -316,7 +316,8 @@ def test_a_new_plan_after_an_undo_is_allowed_and_the_old_one_stays_undone(tmp_pa
 # --- failure during execution, reopening, state directory -------------------------------------------------------------------
 
 def test_a_step_that_fails_during_execution_is_journaled_and_the_plan_can_be_undone(tmp_path):
-    root, scope, engine = make_world(tmp_path)
+    """The manual path: with automatic rollback switched off (T8 adds it as the default), a failed plan stays undoable by hand."""
+    root, scope, engine = make_world(tmp_path, rollback_on_failure=False)
     before = take(scope)
 
     class Flaky(type(engine.ops)):

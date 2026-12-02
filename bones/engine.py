@@ -65,10 +65,13 @@ class Preview:
 @dataclass(frozen=True)
 class ApplyResult:
     plan_id: str
-    status: str                  # "applied" or "failed"
-    steps_done: int
+    status: str                  # "applied"; "aborted" (a step failed and the earlier steps were rolled back); or "failed"
+    steps_done: int              # steps that completed before the failure (for "aborted" they have been undone again)
     failed_step: int | None = None
     error: str | None = None
+    rolled_back: bool = False    # True only when every earlier step was reversed AND the whole scope verified at E3
+    level: str | None = None     # level reached after the rollback (E3, E2, E1 or None)
+    reason: str | None = None    # why the level is below E3, or why no rollback happened
 
 
 @dataclass(frozen=True)
@@ -187,8 +190,9 @@ def replay(records: tuple[Record, ...] | list[Record]) -> dict[str, PlanState]:
 class Engine:
     def __init__(self, scope: Scope, state_dir: str, *, ops: Ops | None = None, clock: Callable[[], int] = time.time_ns,
                  ids: Callable[[], str] | None = None, vault_max_bytes: int | None = None, vault_retention_ns: int | None = None,
-                 enforce_permissions: bool | None = None, recover_on_start: bool = True) -> None:
+                 enforce_permissions: bool | None = None, recover_on_start: bool = True, rollback_on_failure: bool = True) -> None:
         self.scope = scope
+        self.rollback_on_failure = rollback_on_failure
         self.state_dir = os.path.abspath(state_dir)
         self._check_state_dir_is_outside_the_scope()
         self.ops = ops or Ops()
@@ -317,9 +321,44 @@ class Engine:
         return ApplyResult(plan_id, "applied", done)
 
     def _fail(self, plan_id: str, step: int, done: int, exc: BaseException) -> ApplyResult:
+        """A step failed during execution (R4): journal it, then, unless switched off, roll the plan back."""
         text = (exc.strerror if isinstance(exc, OSError) and exc.strerror else str(exc))[:300]
         self.journal.append("step_failed", {"plan_id": plan_id, "step": step, "error": text})
-        return ApplyResult(plan_id, "failed", done, failed_step=step, error=text)
+        if not self.rollback_on_failure:
+            return ApplyResult(plan_id, "failed", done, failed_step=step, error=text, reason="rollback is switched off")
+        return self._roll_back(plan_id, step, done, text)
+
+    def _roll_back(self, plan_id: str, step: int, done: int, text: str) -> ApplyResult:
+        state = self.plans()[plan_id]
+        failing = state.steps.get(step)
+        if failing is not None and failing.intent is not None and failing.done is None and not failing.recovered:
+            verdict, note = self._resolve_step(plan_id, step, failing)     # did the failing step take effect after all? clean up what it left
+            if verdict == "unclear":
+                return ApplyResult(plan_id, "failed", done, failed_step=step, error=text,
+                                   reason=f"the failing step could not be cleaned up ({note}); nothing was rolled back")
+            state = self.plans()[plan_id]
+        outcomes, blocked = self._undo_steps(state)
+        level, reason, diffs = self._verify_after(state, blocked)
+        if blocked:                                                          # someone changed what the plan left: keep their change
+            conflict = next(o for o in outcomes if o.result == "conflict")
+            return ApplyResult(plan_id, "failed", done, failed_step=step, error=text, level=level,
+                               reason=f"the rollback stopped at step {conflict.step}: {conflict.detail}. {reason or ''}".strip())
+        rolled_back = level == "E3"
+        self.journal.append("plan_aborted", {"plan_id": plan_id, "failed_step": step, "rolled_back": rolled_back, "level": level,
+                                             "reason": reason, "differences": list(diffs)})
+        return ApplyResult(plan_id, "aborted", done, failed_step=step, error=text, rolled_back=rolled_back, level=level, reason=reason)
+
+    def _undo_steps(self, state: PlanState) -> tuple[list[StepOutcome], bool]:
+        """Reverse every done step of `state` that is not undone yet, last to first; stop at the first conflict."""
+        outcomes: list[StepOutcome] = []
+        todo = sorted((i for i, s in state.steps.items() if s.done is not None and not s.undone), reverse=True)   # last to first
+        for index in todo:
+            outcome = self._undo_step(state, index, state.steps[index])
+            outcomes.append(outcome)
+            if outcome.result == "conflict":
+                return outcomes, True
+            self.journal.append("undone", {"plan_id": state.plan_id, "step": index})
+        return outcomes, False
 
     # --- one step: prepare (read the pre-state, collect inverse info), effect ---------------------------------------------
     def _touched(self, dirs: list[Parts]) -> dict[str, int]:
@@ -696,17 +735,7 @@ class Engine:
             raise Conflict(f"plan {latest} was interrupted; recover before undoing")
 
         self.journal.append("undo_begin", {"plan_id": latest})
-        outcomes: list[StepOutcome] = []
-        blocked = False
-        todo = sorted((i for i, s in state.steps.items() if s.done is not None and not s.undone), reverse=True)   # last to first
-        for index in todo:
-            step = state.steps[index]
-            outcome = self._undo_step(state, index, step)
-            outcomes.append(outcome)
-            if outcome.result == "conflict":
-                blocked = True
-                break
-            self.journal.append("undone", {"plan_id": latest, "step": index})
+        outcomes, blocked = self._undo_steps(state)
         level, reason, diffs = self._verify_after(state, blocked)
         status = "blocked" if blocked else "undone"
         self.journal.append("undo_end", {"plan_id": latest, "status": status, "level": level, "reason": reason, "differences": list(diffs)})
