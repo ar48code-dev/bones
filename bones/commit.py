@@ -1,17 +1,17 @@
-"""Staged commits with a cancel window (R15, R16).
+"""Staged commits with a cancel window (R15, R16, R21).
 
-A staged commit is the control for actions that have a cancel window. The state machine lives here and is pure;
-the engine journals the transitions. The provider port is injectable (SimulatedProvider for the apps, PayPal for
-an optional real provider). All states are final: PENDING -> COMMITTED | CANCELLED | EXPIRED | FAILED.
+A staged commit is the control for actions that have a cancel window (a payment: authorize now, capture later, void to
+cancel). This module is a pure state machine over an injected provider port and an injected clock; the engine journals
+the transitions. Times are integer nanoseconds, like the engine's clock.
 
-Standard library only. No hidden state."""
+States: PENDING -> COMMITTED | CANCELLED | EXPIRED | FAILED. All four are final for the stage; a COMMITTED payment can
+later become REFUNDED (a new, separate compensating step: a refund is never called "undo").
+
+Standard library only. No module-level state."""
 from __future__ import annotations
 
-from abc import ABC, abstractmethod
-from dataclasses import dataclass, field
-from typing import Any, Callable, Protocol
+from typing import Any, Callable, Dict, Optional, Protocol, Tuple
 
-# State constants (R15)
 PENDING = "pending"
 COMMITTED = "committed"
 CANCELLED = "cancelled"
@@ -21,192 +21,116 @@ REFUNDED = "refunded"
 
 
 class Provider(Protocol):
-    """The provider port: injected implementation for staged commits.
-    
-    A provider wraps an external payment system (SimulatedProvider, PayPal). It is not part of the BONES
-    skeleton - it lives in the apps.
-    """
+    """The provider port. SimulatedProvider (apps) and an optional sandbox provider implement it."""
 
-    def stage(self, payload: dict[str, Any], idempotency_key: str) -> tuple[str, float]:
-        """Create a staged payment. Returns (provider_ref, expires_at)."""
-        ...
-
-    def commit(self, ref: str, amount: int) -> str:
-        """Capture the payment. Returns the new status."""
-        ...
-
-    def cancel(self, ref: str) -> str:
-        """Cancel the payment. Returns the new status."""
-        ...
-
-    def refund(self, ref: str, amount: int) -> str:
-        """Refund a captured payment. Returns the new status."""
-        ...
-
-    def status(self, ref: str) -> str | None:
-        """Query the payment status. Returns the status string or None if unknown."""
-        ...
+    def stage(self, payload: Dict[str, Any], idempotency_key: str) -> Tuple[str, int]: ...
+    def commit(self, ref: str, amount: int) -> str: ...
+    def cancel(self, ref: str) -> str: ...
+    def refund(self, ref: str, amount: int) -> str: ...
+    def status(self, ref: str) -> Optional[str]: ...
 
 
-@dataclass(frozen=True)
-class StagedRecord:
-    """One staged commit, stored in memory (the engine journals the transitions)."""
-    ref: str
-    payload: dict[str, Any]
-    idempotency_key: str
-    staged_at: float
-    expires_at: float
-    status: str = PENDING
-    amount: int | None = None
-    captured_at: float | None = None
-    failed_reason: str | None = None
+def _is_positive_int(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value > 0
+
+
+class _Record:
+    __slots__ = ("ref", "payload", "key", "expires_at", "status", "amount", "captured_at")
+
+    def __init__(self, ref: str, payload: Dict[str, Any], key: str, expires_at: int) -> None:
+        self.ref, self.payload, self.key, self.expires_at = ref, payload, key, expires_at
+        self.status: str = PENDING
+        self.amount: Optional[int] = None
+        self.captured_at: Optional[int] = None
 
 
 class StagedCommit:
-    """Pure state machine for staged commits. Injectable clock and provider port.
-
-    The engine calls stage(), then at the deadline checks check_expiry() or later calls commit()/cancel().
-    All state transitions are journaled by the engine; this class only manages the in-memory state.
-    """
-
-    def __init__(self, provider: Provider, clock: Callable[[], float] | None = None) -> None:
+    def __init__(self, provider: Provider, clock: Callable[[], int]) -> None:
         self._provider = provider
-        self._clock = clock or (lambda: __import__("time").time())
-        self._staged: dict[str, StagedRecord] = {}          # ref -> record
-        self._idempotency: dict[str, str] = {}              # idempotency_key -> ref
+        self._clock = clock
+        self._records: Dict[str, _Record] = {}
+        self._by_key: Dict[str, str] = {}
 
-    def stage(self, payload: dict[str, Any], idempotency_key: str) -> tuple[str, float]:
-        """Stage a new payment. Returns (ref, expires_at)."""
-        # Idempotency: same key returns the same ref
-        if idempotency_key in self._idempotency:
-            ref = self._idempotency[idempotency_key]
-            record = self._staged[ref]
-            return ref, record.expires_at
-
-        # Call the provider
-        ref, expires_at = self._provider.stage(payload, idempotency_key)
-
-        # Store the record
-        record = StagedRecord(
-            ref=ref,
-            payload=payload,
-            idempotency_key=idempotency_key,
-            staged_at=self._clock(),
-            expires_at=expires_at,
-        )
-        self._staged[ref] = record
-        self._idempotency[idempotency_key] = ref
+    # --- staging -----------------------------------------------------------------------------------------------
+    def stage(self, payload: Dict[str, Any], idempotency_key: str) -> Tuple[str, int]:
+        """Stage a payment. The same key replays the same ref (and refuses a different payload)."""
+        amount = payload.get("amount") if isinstance(payload, dict) else None
+        if not _is_positive_int(amount):
+            raise ValueError("a staged commit needs a positive integer 'amount' (minor units)")
+        known = self._by_key.get(idempotency_key)
+        if known is not None:
+            rec = self._records[known]
+            if rec.payload != payload:
+                raise ValueError("idempotency key already used with a different payload")
+            return rec.ref, rec.expires_at
+        ref, expires_at = self._provider.stage(dict(payload), idempotency_key)
+        self._records[ref] = _Record(ref, dict(payload), idempotency_key, expires_at)
+        self._by_key[idempotency_key] = ref
         return ref, expires_at
 
+    # --- transitions -------------------------------------------------------------------------------------------
     def commit(self, ref: str, amount: int) -> str:
-        """Commit a staged payment. Returns the new status. Enforces P10 (idempotent) and P11 (captured <= staged)."""
-        record = self._staged.get(ref)
-        if not record:
-            # Unknown ref - call provider anyway for real integration
-            return self._provider.commit(ref, amount)
-
-        if record.status == COMMITTED:
-            return COMMITTED  # P10: idempotent - never change the captured amount
-
-        if record.status != PENDING:
+        """Capture. Returns COMMITTED, or FAILED with the state unchanged (wrong amount, not pending) or EXPIRED-and-failed."""
+        rec = self._records.get(ref)
+        if rec is None:
             return FAILED
-
-        # P11: verify amount doesn't exceed staged amount
-        staged_amount = record.payload.get("amount")
-        if staged_amount is not None and amount > staged_amount:
-            amount = staged_amount  # Cap at staged amount
-
-        # Call the provider
-        result = self._provider.commit(ref, amount)
-        if result == COMMITTED:
-            # Update our record
-            self._staged[ref] = StagedRecord(
-                ref=record.ref,
-                payload=record.payload,
-                idempotency_key=record.idempotency_key,
-                staged_at=record.staged_at,
-                expires_at=record.expires_at,
-                status=COMMITTED,
-                amount=amount,
-                captured_at=self._clock(),
-            )
-        return result
+        if rec.status == COMMITTED:
+            return COMMITTED                               # idempotent: the first amount stays
+        if rec.status != PENDING:
+            return FAILED
+        if self._clock() >= rec.expires_at:                # the window is over at the deadline itself
+            self.check_expiry(ref)
+            return FAILED
+        if not _is_positive_int(amount) or amount > rec.payload["amount"]:
+            return FAILED                                  # refused before it reaches the provider; stays PENDING
+        if self._provider.commit(ref, amount) != COMMITTED:
+            rec.status = FAILED
+            return FAILED
+        rec.status, rec.amount, rec.captured_at = COMMITTED, amount, self._clock()
+        return COMMITTED
 
     def cancel(self, ref: str) -> str:
-        """Cancel a staged payment. Returns the new status (idempotent)."""
-        record = self._staged.get(ref)
-        if not record:
-            result = self._provider.cancel(ref)
-            return result if result else CANCELLED
-
-        if record.status == CANCELLED:
-            return CANCELLED  # Idempotent
-        if record.status != PENDING:
+        rec = self._records.get(ref)
+        if rec is None:
             return FAILED
+        if rec.status == CANCELLED:
+            return CANCELLED                               # idempotent
+        if rec.status != PENDING:
+            return FAILED
+        if self._provider.cancel(ref) != CANCELLED:
+            rec.status = FAILED
+            return FAILED
+        rec.status = CANCELLED
+        return CANCELLED
 
-        result = self._provider.cancel(ref)
-        if result == CANCELLED:
-            self._staged[ref] = StagedRecord(
-                ref=record.ref,
-                payload=record.payload,
-                idempotency_key=record.idempotency_key,
-                staged_at=record.staged_at,
-                expires_at=record.expires_at,
-                status=CANCELLED,
-            )
-        return result
+    def check_expiry(self, ref: str) -> Optional[str]:
+        """At or after the deadline, release the hold at the provider and record EXPIRED. None when nothing happened."""
+        rec = self._records.get(ref)
+        if rec is None or rec.status != PENDING or self._clock() < rec.expires_at:
+            return None
+        if self._provider.cancel(ref) != CANCELLED:
+            rec.status = FAILED
+            return FAILED
+        rec.status = EXPIRED
+        return EXPIRED
 
     def refund(self, ref: str, amount: int) -> str:
-        """Refund a captured payment. Returns the new status."""
-        record = self._staged.get(ref)
-        if not record:
-            return self._provider.refund(ref, amount)
-
-        if record.status != COMMITTED:
+        """A compensating step after capture. It is not an undo and it never exceeds what was captured."""
+        rec = self._records.get(ref)
+        if rec is None or rec.status != COMMITTED or rec.amount is None:
             return FAILED
+        if not _is_positive_int(amount) or amount > rec.amount:
+            return FAILED
+        if self._provider.refund(ref, amount) != REFUNDED:
+            return FAILED
+        rec.status = REFUNDED
+        return REFUNDED
 
-        result = self._provider.refund(ref, amount)
-        if result == REFUNDED:
-            self._staged[ref] = StagedRecord(
-                ref=record.ref,
-                payload=record.payload,
-                idempotency_key=record.idempotency_key,
-                staged_at=record.staged_at,
-                expires_at=record.expires_at,
-                status=REFUNDED,
-                amount=record.amount,
-                captured_at=record.captured_at,
-            )
-        return result
+    # --- queries -----------------------------------------------------------------------------------------------
+    def status(self, ref: str) -> Optional[str]:
+        rec = self._records.get(ref)
+        return rec.status if rec else None
 
-    def status(self, ref: str) -> str | None:
-        """Query the status of a staged payment."""
-        record = self._staged.get(ref)
-        if record:
-            return record.status
-        # Fall back to provider
-        return self._provider.status(ref)
-
-    def check_expiry(self, ref: str) -> str | None:
-        """Check if a staged payment has expired. Returns the new status or None if still pending."""
-        record = self._staged.get(ref)
-        if not record or record.status != PENDING:
-            return None
-
-        if self._clock() >= record.expires_at:
-            # Expired - just mark as expired in our state, no need to call provider (it already expired by time)
-            self._staged[ref] = StagedRecord(
-                ref=record.ref,
-                payload=record.payload,
-                idempotency_key=record.idempotency_key,
-                staged_at=record.staged_at,
-                expires_at=record.expires_at,
-                status=EXPIRED,
-            )
-            return EXPIRED
-        return None
-
-    def amount(self, ref: str) -> int | None:
-        """Get the captured amount, if committed."""
-        record = self._staged.get(ref)
-        return record.amount if record and record.status == COMMITTED else None
+    def amount(self, ref: str) -> Optional[int]:
+        rec = self._records.get(ref)
+        return rec.amount if rec and rec.status in (COMMITTED, REFUNDED) else None

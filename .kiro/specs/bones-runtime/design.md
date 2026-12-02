@@ -16,13 +16,31 @@ summary.py     large-plan grouping + confirmation thresholds            (R11)
 commit.py      StagedCommit state machine + cancel window + provider port (R15)
 
 ## Staged commits (T10; R15, R16)
-A staged commit is the control for actions that have a cancel window (R15, R16). The provider (SimulatedProvider for the apps, PayPal for
-the optional real provider) implements `stage(payload, idempotency_key)` -> `(ref, expires_at)` and `commit(ref, amount)` / `cancel(ref)`
-/ `refund(ref, amount)` / `status(ref)`. The engine records the step as `staged` with the provider ref and the cancel deadline; at the
-deadline, if the step is still `staged`, it cancels it on the provider and records `expired`. A captured staged commit becomes a
-completed step with `captured_at` and `amount_captured`; its risk badge is NO_UNDO (only a refund exists). A cancelled staged commit
-becomes `cancelled`. All states are final; `FAILED` is for a provider error. The staged-commit module itself is pure state machine
-with an injectable clock and provider port; the engine journals `staged`, `committed`, `cancelled`, `expired` and `refunded`.
+A staged commit is the control for actions that have a cancel window (R15, R16). `bones/commit.py` is a pure state machine over an
+injected provider port and an injected clock (integer nanoseconds, R21). The provider (SimulatedProvider in the apps; an optional sandbox
+provider) implements `stage(payload, idempotency_key)` -> `(ref, expires_at)`, `commit(ref, amount)`, `cancel(ref)`, `refund(ref, amount)`
+and `status(ref)`.
+
+Rules the code and its tests enforce:
+- `stage` needs a positive integer `amount`; the same idempotency key returns the same `(ref, expires_at)` without a second provider call,
+  and a different payload under a used key is refused.
+- `commit` is refused (state unchanged, the provider is not called) when the amount is not positive or exceeds the staged amount. It is
+  idempotent: the first captured amount stays and the provider is asked once.
+- The window is over AT the deadline: a commit at or after `expires_at` is refused and the payment becomes `EXPIRED` after the hold is
+  released at the provider (`cancel`). `check_expiry` does the same on its own and is a no-op before the deadline and after any final state.
+- States `PENDING -> COMMITTED | CANCELLED | EXPIRED | FAILED` are final. `FAILED` is a provider that did not confirm.
+- `refund` exists only after capture, never exceeds the captured amount, and is a new state `REFUNDED` (a compensating step, never "undo").
+The engine is to journal `staged`, `committed`, `cancelled`, `expired` and `refunded` (wired in the app tasks, not in T10). Risk badge:
+PARTIALLY_REVERSIBLE while pending, NO_UNDO after capture (R16).
+
+Time and ids (R21): `bones/clock.py` has `system_clock` and `FakeClock`; `bones/ids.py` has `random_ids` and `CounterIds`. They hold no
+module-level state; the engine and `StagedCommit` receive them as constructor arguments.
+
+## Ed25519 (T11a; R17)
+`bones/ed25519.py` follows RFC 8032 section 5.1 on the curve -x^2 + y^2 = 1 + d x^2 y^2 over GF(2^255 - 19), points in extended coordinates,
+addition law for a = -1. It is NOT constant-time (Python integers). Checked against RFC 8032 section 7.1 TEST 1, 2 and 3 for public key,
+signature and verification, plus tamper tests (bit flips, wrong key or message, malformed input, S >= L). A cross-check against the
+`cryptography` package runs when that package is installed.
 ed25519.py     pure-Python RFC 8032 Ed25519 (sign/verify), the only signature scheme (R17)
 policy.py      Ed25519-signed policy, load/verify                       (R17)
 planners.py    Planner interface, RuleBasedOrganizer, EvilPlanner       (R18)

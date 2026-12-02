@@ -1,41 +1,32 @@
-"""Injectable clock for deterministic testing (R21).
-
-The runtime uses an injectable clock so that time-dependent behavior is deterministic in tests.
-Standard library only."""
+"""Injectable time (R21). Every time-dependent part of BONES takes a `clock: Callable[[], int]` returning integer
+nanoseconds. There is no module-level state here: tests build their own FakeClock. Standard library only."""
 from __future__ import annotations
 
 import time
 from typing import Callable
 
-# Default: real system clock
-default_clock: Callable[[], int] = time.time_ns
+Clock = Callable[[], int]
 
 
-def set_clock(clock: Callable[[], int] | None) -> None:
-    """Set the default clock (for testing)."""
-    global default_clock
-    default_clock = clock or time.time_ns
+def system_clock() -> int:
+    """Wall-clock time in integer nanoseconds (the default used by the engine)."""
+    return time.time_ns()
 
 
-def get_clock() -> Callable[[], int]:
-    """Get the current default clock."""
-    return default_clock
+class FakeClock:
+    """A clock that moves only when told to. Calling it returns the current time in nanoseconds."""
 
-
-class Clock:
-    """A clock that can be advanced programmatically for testing."""
-
-    def __init__(self, initial: int = 0):
-        self._current = initial
+    def __init__(self, start_ns: int = 0) -> None:
+        self._now = int(start_ns)
 
     def __call__(self) -> int:
-        return self._current
+        return self._now
 
-    def advance(self, ns: int) -> int:
-        """Advance the clock by nanoseconds."""
-        self._current += ns
-        return self._current
+    def advance(self, delta_ns: int) -> int:
+        if delta_ns < 0:
+            raise ValueError("a FakeClock cannot be advanced by a negative amount; use set() on purpose")
+        self._now += int(delta_ns)
+        return self._now
 
-    def now(self) -> int:
-        """Current time in nanoseconds."""
-        return self._current
+    def set(self, now_ns: int) -> None:
+        self._now = int(now_ns)

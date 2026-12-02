@@ -21,8 +21,8 @@ Environment note: Hypothesis, jsonschema, FastAPI etc. must be installable (`pip
 - [ ] T18 [P0] Update `docs/CONTRACT.md`, `docs/REAL_VS_SIMULATED.md` and `docs/BUILD_LOG.md` from real results; replace every "earlier prototype" number with a number from a run in this repo, or remove it. (honesty)
 
 ## P1
-- [ ] T10 [P1] `commit.py`: StagedCommit state machine, injectable clock, provider port (`stage(payload, key)`, `commit(ref, amount)`, `cancel(ref)`, `refund(ref, amount)`, `status(ref)`), idempotency. Property P10. (R15, R21)
-- [ ] T11a [P1] `ed25519.py`: pure-Python RFC 8032 Ed25519; the RFC test vectors are part of the tests; cross-check against `cryptography` when it is installed. State the non-constant-time caveat. (R17)
+- [x] T10 [P1] `commit.py`: StagedCommit state machine, injectable clock, provider port (`stage(payload, key)`, `commit(ref, amount)`, `cancel(ref)`, `refund(ref, amount)`, `status(ref)`), idempotency. Property P10. (R15, R21)
+- [x] T11a [P1] `ed25519.py`: pure-Python RFC 8032 Ed25519; the RFC test vectors are part of the tests; cross-check against `cryptography` when it is installed. State the non-constant-time caveat. (R17)
 - [ ] T11 [P1] `policy.py`: Ed25519-signed policy with a pinned public key; private key in a mode-0600 file outside the repo. Property P12. (R17)
 - [ ] T14 [P1] `timeline.py`. (R20)
 - [ ] T20 [P1] `manifest.py`: canonical manifest, one SHA-256 state root, `stat` and `deep` modes, caps, hash cache. Property P17. Document the `stat` mode limit beside the numbers. (R23)
