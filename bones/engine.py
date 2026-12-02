@@ -29,6 +29,7 @@ from .ioops import Ops
 from .journal import Journal, Record, canonical
 from .scope import Scope
 from .simulate import default_enforce_permissions, simulate_plan
+from .summary import Summary, SummaryConfig, summarize
 from .vault import Vault
 
 _ID = re.compile(r"[0-9a-f]{8,64}")
@@ -60,6 +61,7 @@ class Preview:
     failed_step: int | None = None
     rule: str | None = None
     message: str = ""
+    summary: Summary | None = None   # grouped counts and whether confirmation is needed (R11)
 
 
 @dataclass(frozen=True)
@@ -190,9 +192,11 @@ def replay(records: tuple[Record, ...] | list[Record]) -> dict[str, PlanState]:
 class Engine:
     def __init__(self, scope: Scope, state_dir: str, *, ops: Ops | None = None, clock: Callable[[], int] = time.time_ns,
                  ids: Callable[[], str] | None = None, vault_max_bytes: int | None = None, vault_retention_ns: int | None = None,
-                 enforce_permissions: bool | None = None, recover_on_start: bool = True, rollback_on_failure: bool = True) -> None:
+                 enforce_permissions: bool | None = None, recover_on_start: bool = True, rollback_on_failure: bool = True,
+                 summary_config: SummaryConfig | None = None) -> None:
         self.scope = scope
         self.rollback_on_failure = rollback_on_failure
+        self.summary_config = summary_config or SummaryConfig()
         self.state_dir = os.path.abspath(state_dir)
         self._check_state_dir_is_outside_the_scope()
         self.ops = ops or Ops()
@@ -264,7 +268,8 @@ class Engine:
         except Rejected as exc:
             return Preview(False, failed_step=exc.step, rule=exc.rule, message=exc.message)
         vault_bytes = self._vault_bytes(snap, plan, sim.states)
-        return Preview(True, plan.risk_badge.value, tuple(c.value for c in plan.controls), vault_bytes)
+        return Preview(True, plan.risk_badge.value, tuple(c.value for c in plan.controls), vault_bytes,
+                       summary=summarize(plan, self.summary_config))
 
     def _validate_and_simulate(self, plan_dict: Any):
         plan = validate_plan(plan_dict)
@@ -281,13 +286,17 @@ class Engine:
                 return state
         return None
 
-    def apply(self, plan_dict: Any, *, plan_id: str | None = None) -> ApplyResult:
+    def apply(self, plan_dict: Any, *, plan_id: str | None = None, confirmed: bool = False) -> ApplyResult:
         """Run a plan. Rejected (nothing changed, nothing journaled) if it fails validation, simulation or the vault capacity
         check. Otherwise returns "applied", or "failed" with the failing step (earlier steps stay done; see undo)."""
         unfinished = self._unfinished()
         if unfinished is not None:
             raise Conflict(f"plan {unfinished.plan_id} is unfinished ({unfinished.status}); recover or finish it first")
         plan, snap, sim = self._validate_and_simulate(plan_dict)
+        summary = summarize(plan, self.summary_config)
+        if summary.needs_confirmation and not confirmed:          # R11: a plan that can run, but is large, waits for a yes
+            raise Rejected("R11.confirmation_required",
+                           f"this plan has {summary.total} actions, more than {summary.confirm_above}: it needs an additional confirmation")
         vault_bytes = self._vault_bytes(snap, plan, sim.states)
         self.vault.check_capacity(vault_bytes)                      # R12: before anything changes
         plan_id = self.ids() if plan_id is None else plan_id
@@ -302,7 +311,7 @@ class Engine:
             "plan_id": plan_id, "intent": str(meta.get("intent") or ""), "planner": str(meta.get("planner") or ""),
             "steps": len(plan.actions), "plan_sha256": hashlib.sha256(canonical(plan.to_dict())).hexdigest(),
             "pre_snapshot": {"file": f"{plan_id}.pre.json", "sha256": hashlib.sha256(pre).hexdigest(), "entries": len(snap)},
-            "vault_bytes": vault_bytes, "umask": _current_umask(),
+            "vault_bytes": vault_bytes, "umask": _current_umask(), "confirmed": bool(confirmed),
         })
         done = 0
         for index, action in enumerate(plan.actions):
