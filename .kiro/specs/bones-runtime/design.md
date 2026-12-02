@@ -14,6 +14,15 @@ vault.py       our own trash: content kept by id, capacity, retention   (R12)
 engine.py      validate -> simulate -> apply -> record; undo; recover   (R4-R9, R14)
 summary.py     large-plan grouping + confirmation thresholds            (R11)
 commit.py      StagedCommit state machine + cancel window + provider port (R15)
+
+## Staged commits (T10; R15, R16)
+A staged commit is the control for actions that have a cancel window (R15, R16). The provider (SimulatedProvider for the apps, PayPal for
+the optional real provider) implements `stage(payload, idempotency_key)` -> `(ref, expires_at)` and `commit(ref, amount)` / `cancel(ref)`
+/ `refund(ref, amount)` / `status(ref)`. The engine records the step as `staged` with the provider ref and the cancel deadline; at the
+deadline, if the step is still `staged`, it cancels it on the provider and records `expired`. A captured staged commit becomes a
+completed step with `captured_at` and `amount_captured`; its risk badge is NO_UNDO (only a refund exists). A cancelled staged commit
+becomes `cancelled`. All states are final; `FAILED` is for a provider error. The staged-commit module itself is pure state machine
+with an injectable clock and provider port; the engine journals `staged`, `committed`, `cancelled`, `expired` and `refunded`.
 ed25519.py     pure-Python RFC 8032 Ed25519 (sign/verify), the only signature scheme (R17)
 policy.py      Ed25519-signed policy, load/verify                       (R17)
 planners.py    Planner interface, RuleBasedOrganizer, EvilPlanner       (R18)
