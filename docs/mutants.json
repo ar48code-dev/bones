@@ -1,0 +1,139 @@
+{
+  "command": "python tests/mutation/run_mutants.py",
+  "commit": {
+    "dirty": false,
+    "hash": "4363997c9d36ca13619628e1f805b67693de49f8"
+  },
+  "generated_at_utc": "2026-12-03T12:38:02Z",
+  "killed": 8,
+  "mutants": [
+    {
+      "detail": "assertion",
+      "file": "bones/engine.py",
+      "fuzz_detects": true,
+      "id": "M1",
+      "killed_by": "tests/unit/test_engine.py::test_apply_then_undo_restores_the_scope_at_e3[fdwalk]",
+      "name": "undo does not restore folder modification times",
+      "seconds": 6.0,
+      "status": "killed",
+      "tests_run": [
+        "tests/unit/test_engine.py",
+        "tests/properties/test_engine_properties.py"
+      ],
+      "why": "The files come back but every folder looks changed: undo says it restored everything while it did not reach E3 (the earlier prototype got E3 in only 10 of 400 undos)."
+    },
+    {
+      "detail": "assertion",
+      "file": "bones/engine.py",
+      "fuzz_detects": false,
+      "id": "M2",
+      "killed_by": "tests/unit/test_engine.py::test_inverse_information_is_in_the_journal_before_the_effect",
+      "name": "the intent record is written after the effect instead of before the effect",
+      "seconds": 4.5,
+      "status": "killed",
+      "tests_run": [
+        "tests/unit/test_engine.py",
+        "tests/properties/test_engine_properties.py",
+        "tests/unit/test_recovery.py"
+      ],
+      "why": "A crash between the effect and the record leaves a change nobody wrote down, so recovery cannot know how to put it back."
+    },
+    {
+      "detail": "assertion",
+      "file": "bones/engine.py",
+      "fuzz_detects": false,
+      "id": "M3",
+      "killed_by": "tests/unit/test_engine.py::test_the_state_directory_must_be_outside_the_scope",
+      "name": "the check that the state folder is outside the scope compares text prefixes instead of path components",
+      "seconds": 4.5,
+      "status": "killed",
+      "tests_run": [
+        "tests/unit/test_engine.py",
+        "tests/unit/test_scope_regression.py"
+      ],
+      "why": "The earlier prototype's worst bug: a folder called tree2 counts as inside tree. With a text-prefix check a harmless sibling is refused, and the same mistake in a scope check would let a plan escape into it."
+    },
+    {
+      "detail": "assertion",
+      "file": "bones/engine.py",
+      "fuzz_detects": true,
+      "id": "M4",
+      "killed_by": "tests/unit/test_engine.py::test_an_edit_after_the_plan_is_preserved_and_reported_as_a_conflict",
+      "name": "undo does not check whether the file changed since the plan ran (it overwrites the user's edit)",
+      "seconds": 3.5,
+      "status": "killed",
+      "tests_run": [
+        "tests/unit/test_engine.py",
+        "tests/properties/test_engine_properties.py",
+        "tests/unit/test_recovery.py"
+      ],
+      "why": "The user's later work is silently destroyed by an undo."
+    },
+    {
+      "detail": "assertion",
+      "file": "bones/simulate.py",
+      "fuzz_detects": false,
+      "id": "M5",
+      "killed_by": "tests/unit/test_simulate.py::test_rejections_name_their_rule[action1-R3.destination_exists]",
+      "name": "the simulator ignores 'the destination already exists' for a move",
+      "seconds": 3.2,
+      "status": "killed",
+      "tests_run": [
+        "tests/unit/test_simulate.py",
+        "tests/properties/test_p2_simulator_executor_parity.py"
+      ],
+      "why": "The preview says a move is fine and the real move then fails or overwrites: the simulator and the executor disagree (R3)."
+    },
+    {
+      "detail": "assertion",
+      "file": "bones/journal.py",
+      "fuzz_detects": false,
+      "id": "M6",
+      "killed_by": "tests/unit/test_journal.py::test_known_answer_the_hash_input_is_what_the_design_says",
+      "name": "the journal's record hash leaves out the previous record's hash",
+      "seconds": 2.8,
+      "status": "killed",
+      "tests_run": [
+        "tests/unit/test_journal.py",
+        "tests/properties/test_p8_journal_tamper_is_detected.py"
+      ],
+      "why": "The chain is no longer a chain: a record can be removed or reordered and every remaining hash still matches."
+    },
+    {
+      "detail": "assertion",
+      "file": "bones/engine.py",
+      "fuzz_detects": false,
+      "id": "M7",
+      "killed_by": "tests/unit/test_atomic_plans.py::test_a_failing_step_rolls_the_earlier_steps_back_to_e3_and_reports_it",
+      "name": "an atomic plan does not roll back when a step fails",
+      "seconds": 3.2,
+      "status": "killed",
+      "tests_run": [
+        "tests/unit/test_atomic_plans.py",
+        "tests/properties/test_p4_failed_plan_rolls_back.py"
+      ],
+      "why": "A plan that stops half way leaves the folder half changed, and nothing puts it back."
+    },
+    {
+      "detail": "assertion",
+      "file": "bones/engine.py",
+      "fuzz_detects": false,
+      "id": "M8",
+      "killed_by": "tests/unit/test_engine.py::test_a_second_undo_changes_nothing_and_says_so",
+      "name": "a second undo is not a no-op (undone plans are undone again)",
+      "seconds": 3.8,
+      "status": "killed",
+      "tests_run": [
+        "tests/unit/test_engine.py",
+        "tests/properties/test_engine_properties.py"
+      ],
+      "why": "Pressing undo twice moves things again: the second press damages what the first one restored."
+    }
+  ],
+  "note": "The mutants are hand-written and each runs against a subset of the tests (the files listed per mutant), so killed/total says these planted bugs are noticed, not that every bug would be. Other runners in tests/mutation/ cover another 156 bugs area by area. A survivor is a gap in the tests. fuzz_detects is a separate question and never changes the kill count.",
+  "ok": true,
+  "python": "3.10.12",
+  "schema": 1,
+  "survivors": [],
+  "total": 8
+}
