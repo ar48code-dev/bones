@@ -21,6 +21,8 @@ AX = ["tests/unit/test_access.py"]
 VT, MS = "bones/verifier_tools.py", "mcp/bones_mcp.py"
 VX = ["tests/unit/test_verifier_tools.py"]
 MX = ["tests/unit/test_mcp_server.py"]
+MK, PL = "bones/masking.py", "bones/planners.py"
+KT = ["tests/unit/test_masking.py", "tests/properties/test_p13_masking_leaves_no_card_or_email.py"]
 # (file, old, new, tests, declared count)
 MUTANTS: dict[str, tuple] = {
     "A1 approval: the MAC is not compared (any well-formed token passes)": (AP, "or not hmac.compare_digest(mac, self._mac(payload)):", "or False:", AT, 1),
@@ -70,6 +72,25 @@ MUTANTS: dict[str, tuple] = {
     "S1 server: the tools are not marked read-only": (MS, "READ_ONLY = ToolAnnotations(readOnlyHint=True,", "READ_ONLY = ToolAnnotations(readOnlyHint=False,", MX, 1),
     "S2 server: a request error is raised instead of returned with its reason": (MS, "    except vt.ToolError as exc:\n        return {\"ok\": False, \"error\": exc.code, \"message\": exc.message}", "    except vt.ToolError as exc:\n        raise", MX, 1),
     "S3 server: a bad start folder gives a traceback and exit code 1": (MS, "        return 2\n", "        raise\n", MX, 1),
+    "C1 masking: the Luhn doubling rule is wrong in luhn_valid (digits above 5, not above 4, are reduced)": (MK, "            n = n * 2 - 9 if n > 4 else n * 2", "            n = n * 2 - 9 if n > 5 else n * 2", KT, 1),
+    "C19 masking: the Luhn doubling rule is wrong in the window sums": (MK, "twice = d * 2 - 9 if d > 4 else d * 2", "twice = d * 2 - 9 if d > 5 else d * 2", KT, 1),
+    "C2 masking: cards of 12 digits are masked and 19-digit ones are not": (MK, "CARD_MIN, CARD_MAX = 13, 19", "CARD_MIN, CARD_MAX = 12, 18", KT, 1),
+    "C3 masking: only the whole digit run is checked, not the windows inside it": (MK, "        windows = _luhn_windows(digits)\n", "        windows = [(0, len(digits))] if luhn_valid(''.join(map(str, digits))) and len(digits) <= CARD_MAX else []\n", KT, 1),
+    "C4 masking: IPv6 addresses are not masked": (MK, "    text = _IPV6_CANDIDATE.sub(lambda m: _mask_ipv6(m, counts), text)\n", "", KT, 1),
+    "C5 masking: a private-key block with no end line is not masked": (MK, "(?:-----END [A-Z ]*PRIVATE KEY-----|\\Z)", "(?:-----END [A-Z ]*PRIVATE KEY-----)", KT, 1),
+    "C6 masking: the file-extension rule is gone (the extension is swallowed by the email)": (MK, "    if len(labels) >= 3 and labels[-1].lower() in FILE_EXTENSIONS:", "    if False:", KT, 1),
+    "C7 masking: a secret assignment masks the name too": (MK, 'm.group("name") + m.group("sep") + m.group("quote") + _count(counts, "secret")', 'm.group("quote") + _count(counts, "secret")', KT, 1),
+    "C8 masking: international numbers of any length are masked": (MK, "        if not 8 <= sum(c.isdecimal() for c in text) <= 15:\n            return text\n", "        pass\n", KT, 1),
+    "C9 masking: the listing names are not masked": (PL, "        m = mask(e.path)\n", "        m = type('M', (), {'text': e.path, 'counts': {}})()\n", KT, 1),
+    "C10 masking: a planner is treated as local unless it says it uses a model": (PL, 'getattr(planner, "uses_model", True) is not False', 'getattr(planner, "uses_model", False) is not False', KT, 1),
+    "C11 masking: contents are passed to a planner that did not ask for them": (PL, 'consent if getattr(planner, "accepts_contents", False) is True else None', "consent", KT, 1),
+    "C12 masking: the content is read as text without the NUL check": (PL, '        if b"\\0" in data:\n', "        if False:\n", KT, 1),
+    "C13 masking: the one-byte-over read that detects a cut is missing": (PL, "read(path, consent.max_bytes_per_file + 1)", "read(path, consent.max_bytes_per_file)", KT, 1),
+    "C14 masking: the total content cap is ignored": (PL, "        if total + len(data) > consent.max_total_bytes:", "        if False:", KT, 1),
+    "C15 masking: an ambiguous masked name is mapped back to one of the real names (a guess)": (PL, "if len(paths) == 1}", "if len(paths) >= 1}", KT, 1),
+    "C16 masking: a masked folder prefix is not mapped back": (PL, "        if head in table:\n", "        if False:\n", KT, 1),
+    "C17 masking: a placeholder contains a digit": (MK, '"card": "[CARD]"', '"card": "[CARD1]"', KT, 1),
+    "C18 masking: a consent may name a folder-escaping path": (MK, 'or ".." in p.split("/"):', ":", KT, 1),
 }
 
 

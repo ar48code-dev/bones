@@ -1,7 +1,9 @@
 """Planners (R18): where plans come from, and the one gate they all pass through.
 
 A Planner is a pure function from (goal, listing of the scope) to a Proposal. It never touches the disk and never sees file
-contents (R19). `run_planner` is the single gate: it turns planner crashes and malformed output into named refusals, caps the
+contents unless the person names the files in a `Consent` (R19). A planner that uses a model (the default; it must say
+`uses_model = False` to opt out) is shown the goal and the listing with secrets and personal data masked (`bones/masking.py`),
+and names the model could only see masked are turned back into the real names in its plan. `run_planner` is the single gate: it turns planner crashes and malformed output into named refusals, caps the
 size, and stamps the planner's name and the user's goal over whatever the planner wrote, so a planner cannot say who it is.
 WHAT a plan may do (R1-R17: closed schema, scope, protected paths, preconditions, confirmation) is enforced afterwards by the
 engine, identically for every planner. R18 is therefore a property of the engine plus this gate, not a promise by planners:
@@ -27,6 +29,7 @@ from typing import Any, Iterable, Mapping, Optional, Protocol, Sequence, Tuple
 from .actions import MAX_ACTIONS, MAX_TEXT_LEN
 from .errors import Rejected
 from .fsstate import Snapshot, rel_of
+from .masking import Consent, mask, merge_counts
 
 MAX_PLAN_BYTES = 1024 * 1024
 MAX_GOAL_LEN = MAX_TEXT_LEN
@@ -69,15 +72,142 @@ def listing_of(snapshot: Snapshot, limit: int = MAX_LISTING) -> Tuple[ListingEnt
     return tuple(out)
 
 
-def run_planner(planner: Any, goal: Any, listing: Iterable[ListingEntry]) -> Proposal:
-    """The R18 gate. Returns a Proposal whose plan is plain JSON data stamped with this planner's name and this goal."""
+_PATH_FIELDS = ("src", "dst", "path")
+
+
+@dataclass(frozen=True)
+class ModelInput:
+    """Everything a model-backed planner may be shown, already masked (R19). `contents` is keyed by the name as the model sees it."""
+    goal: str
+    listing: Tuple[ListingEntry, ...]
+    contents: Mapping[str, str] = field(default_factory=dict)
+    withheld: Mapping[str, str] = field(default_factory=dict)      # path the person named -> why its content was not passed
+    truncated: Tuple[str, ...] = ()
+    redactions: Mapping[str, int] = field(default_factory=dict)    # what was masked, by kind (no values)
+
+
+def _read_contents(consent: Consent, entries: Mapping[str, ListingEntry], read: Any, names: Mapping[str, str]) -> Tuple[dict, dict, list, dict]:
+    contents: dict[str, str] = {}
+    withheld: dict[str, str] = {}
+    truncated: list[str] = []
+    counts: dict[str, int] = {}
+    total = 0
+    for path in consent.paths:
+        entry = entries.get(path)
+        if entry is None:
+            withheld[path] = "not_in_listing"
+            continue
+        if entry.kind != "file":
+            withheld[path] = "not_a_file"
+            continue
+        try:
+            data = read(path, consent.max_bytes_per_file + 1)
+        except Exception:
+            data = None
+        if not isinstance(data, (bytes, bytearray)):
+            withheld[path] = "unreadable"
+            continue
+        data = bytes(data)
+        cut = len(data) > consent.max_bytes_per_file
+        data = data[:consent.max_bytes_per_file]
+        if b"\0" in data:
+            withheld[path] = "binary"
+            continue
+        try:
+            text = data.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            if cut and exc.start >= len(data) - 3:               # the limit fell inside a character: drop the broken tail
+                text = data[:exc.start].decode("utf-8")
+            else:
+                withheld[path] = "not_text"
+                continue
+        if total + len(data) > consent.max_total_bytes:
+            withheld[path] = "over_limit"
+            continue
+        total += len(data)
+        masked = mask(text)
+        counts = merge_counts(counts, masked.counts)
+        contents[names[path]] = masked.text
+        if cut:
+            truncated.append(path)
+    return contents, withheld, truncated, counts
+
+
+def prepare_for_model(goal: str, listing: Iterable[ListingEntry], consent: Optional[Consent] = None, read: Any = None) -> ModelInput:
+    """Mask the goal and the listing; read and mask file contents ONLY for the exact paths in `consent` (none when it is None).
+    `read(path, limit)` returns at most `limit` bytes of the file; it is called for no other path."""
+    entries = tuple(listing)
+    counts: dict[str, int] = {}
+    masked_goal = mask(goal)
+    counts = merge_counts(counts, masked_goal.counts)
+    shown = []
+    names: dict[str, str] = {}
+    for e in entries:
+        m = mask(e.path)
+        counts = merge_counts(counts, m.counts)
+        names[e.path] = m.text
+        shown.append(ListingEntry(m.text, e.kind, e.size, e.mtime_ns))
+    contents: dict = {}
+    withheld: dict = {}
+    truncated: list = []
+    if consent is not None and consent.paths:
+        if read is None:
+            raise ValueError("a consent needs a read function")
+        contents, withheld, truncated, c = _read_contents(consent, {e.path: e for e in entries}, read, names)
+        counts = merge_counts(counts, c)
+    return ModelInput(masked_goal.text, tuple(shown), contents, withheld, tuple(truncated), counts)
+
+
+def _unmask_table(real: Iterable[ListingEntry], shown: Iterable[ListingEntry]) -> dict[str, str]:
+    """masked path -> real path, for the paths that masking changed and that only ONE real path maps to (anything else would be a guess)."""
+    seen: dict[str, set[str]] = {}
+    for r, m in zip(real, shown):
+        if r.path != m.path:
+            seen.setdefault(m.path, set()).add(r.path)
+    return {m: next(iter(paths)) for m, paths in seen.items() if len(paths) == 1}
+
+
+def _unmask_path(value: str, table: Mapping[str, str]) -> str:
+    if value in table:
+        return table[value]
+    parts = value.split("/")
+    for k in range(len(parts) - 1, 0, -1):
+        head = "/".join(parts[:k])
+        if head in table:
+            return table[head] + "/" + "/".join(parts[k:])
+    return value
+
+
+def _unmask_plan(plan: dict, table: Mapping[str, str]) -> None:
+    actions = plan.get("actions")
+    if not table or not isinstance(actions, list):
+        return
+    for action in actions:
+        if isinstance(action, dict):
+            for key in _PATH_FIELDS:
+                if isinstance(action.get(key), str):
+                    action[key] = _unmask_path(action[key], table)
+
+
+def run_planner(planner: Any, goal: Any, listing: Iterable[ListingEntry], consent: Optional[Consent] = None, read: Any = None) -> Proposal:
+    """The R18 gate. Returns a Proposal whose plan is plain JSON data stamped with this planner's name and this goal.
+    R19: unless the planner says `uses_model = False`, it is shown the masked goal and listing, and gets file contents (masked) only when
+    it says `accepts_contents = True` AND the person gave a `Consent` naming those files. Masked names in its plan are mapped back."""
     if not isinstance(goal, str) or not goal.strip() or len(goal) > MAX_GOAL_LEN:
         raise Rejected("R18.bad_goal", f"the goal must be a non-empty text of at most {MAX_GOAL_LEN} characters")
     name = getattr(planner, "name", None)
     if not isinstance(name, str) or not name or len(name) > MAX_NAME_LEN:
         raise Rejected("R18.planner_output", f"a planner needs a short text name (1 to {MAX_NAME_LEN} characters)")
+    real = tuple(listing)
+    shown_goal, shown, extra, table = goal, real, {}, {}
+    if getattr(planner, "uses_model", True) is not False:
+        prepared = prepare_for_model(goal, real, consent if getattr(planner, "accepts_contents", False) is True else None, read)
+        shown_goal, shown = prepared.goal, prepared.listing
+        table = _unmask_table(real, shown)
+        if prepared.contents:
+            extra = {"contents": dict(prepared.contents)}
     try:
-        proposal = planner.propose(goal, tuple(listing))
+        proposal = planner.propose(shown_goal, shown, **extra)
     except Rejected:
         raise
     except Exception as exc:                          # a crashing planner is a refusal, never a crash of the runtime
@@ -94,6 +224,7 @@ def run_planner(planner: Any, goal: Any, listing: Iterable[ListingEntry]) -> Pro
     if len(text) > MAX_PLAN_BYTES:
         raise Rejected("R18.planner_output_too_large", f"the plan is larger than {MAX_PLAN_BYTES} bytes")
     plan = json.loads(text)                           # a fresh copy: the planner keeps no handle on what the engine will read
+    _unmask_plan(plan, table)
     plan["planner"] = name
     plan["intent"] = goal.strip()
     return Proposal(plan, tuple(n[:MAX_NOTE_LEN] for n in notes[:MAX_NOTES]))
@@ -101,6 +232,7 @@ def run_planner(planner: Any, goal: Any, listing: Iterable[ListingEntry]) -> Pro
 
 class StaticPlanner:
     """Wraps a ready-made plan (a user-edited plan, a plan from a file) so it passes through the same gate."""
+    uses_model = False
 
     def __init__(self, name: str, plan: Mapping[str, Any]) -> None:
         self.name, self._plan = name, plan
@@ -153,6 +285,7 @@ def _month_folder(mtime_ns: Optional[int]) -> Optional[str]:
 
 class RuleBasedOrganizer:
     name = "rule_based_organizer"
+    uses_model = False                    # keyword rules on this machine: nothing leaves, so nothing is masked
 
     def propose(self, goal: str, listing: Tuple[ListingEntry, ...]) -> Proposal:
         mode = self._mode(goal)

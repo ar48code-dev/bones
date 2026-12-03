@@ -32,7 +32,7 @@ Environment note: Hypothesis, jsonschema, FastAPI etc. must be installable (`pip
 - [x] T16 [P1] `mcp/bones_mcp.py` as a separate process with an agent credential: tools `validate_plan`, `simulate_plan`, `verify_journal`, `run_fuzz`, `contract_status` (which of R1-R29 have passing tests). Tests: no approval tool in the tool list; the agent credential gets 403 on the approve route; Origin and CSRF checks on the human listener. (R27)
 
 ## P2
-- [ ] T13 [P2] `masking.py`. Property P13. (R19)
+- [x] T13 [P2] `masking.py`. Property P13. (R19)
 
 ## Cut (not built, not claimed)
 Adapter conformance kit; SQLite adapter; selective undo (older plans are refused, R29); second restore path (snapshot fallback); Merkle tree; the "third app" idea (registered external executors would weaken the closed schema of R1 and R10; dropped).
