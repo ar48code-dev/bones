@@ -27,6 +27,7 @@ from .errors import Conflict, Rejected
 from .fsstate import Snapshot, read_at, signature, snapshot_from_bytes, snapshot_to_bytes, take
 from .ioops import Ops
 from .journal import Journal, Record, canonical
+from .linter import LintReport, LintSettings, lint
 from .scope import Scope
 from .policy import normalize_protected
 from .simulate import check_protected, default_enforce_permissions, simulate_plan
@@ -63,6 +64,7 @@ class Preview:
     rule: str | None = None
     message: str = ""
     summary: Summary | None = None   # grouped counts and whether confirmation is needed (R11)
+    lint: LintReport | None = None   # the three plan-lint rules on the simulated final state (R26); None when no lint settings are set
 
 
 @dataclass(frozen=True)
@@ -194,8 +196,10 @@ class Engine:
     def __init__(self, scope: Scope, state_dir: str, *, ops: Ops | None = None, clock: Callable[[], int] = time.time_ns,
                  ids: Callable[[], str] | None = None, vault_max_bytes: int | None = None, vault_retention_ns: int | None = None,
                  enforce_permissions: bool | None = None, recover_on_start: bool = True, rollback_on_failure: bool = True,
-                 summary_config: SummaryConfig | None = None, protected_paths: Iterable[str] = ()) -> None:
+                 summary_config: SummaryConfig | None = None, protected_paths: Iterable[str] = (),
+                 lint_settings: LintSettings | None = None) -> None:
         self.scope = scope
+        self.lint_settings = lint_settings                 # R26; None = no linting (the engine behaves as before)
         self.protected: tuple[tuple[str, ...], ...] = tuple(normalize_protected(p) for p in protected_paths)   # R2, R17; ValueError if malformed
         self.rollback_on_failure = rollback_on_failure
         self.summary_config = summary_config or SummaryConfig()
@@ -270,8 +274,9 @@ class Engine:
         except Rejected as exc:
             return Preview(False, failed_step=exc.step, rule=exc.rule, message=exc.message)
         vault_bytes = self._vault_bytes(snap, plan, sim.states)
+        report = lint(snap, plan, sim, self.lint_settings, self.enforce) if self.lint_settings is not None else None
         return Preview(True, plan.risk_badge.value, tuple(c.value for c in plan.controls), vault_bytes,
-                       summary=summarize(plan, self.summary_config))
+                       summary=summarize(plan, self.summary_config), lint=report)
 
     def _validate_and_simulate(self, plan_dict: Any):
         plan = validate_plan(plan_dict)
@@ -299,6 +304,12 @@ class Engine:
         if summary.needs_confirmation and not confirmed:          # R11: a plan that can run, but is large, waits for a yes
             raise Rejected("R11.confirmation_required",
                            f"this plan has {summary.total} actions, more than {summary.confirm_above}: it needs an additional confirmation")
+        if self.lint_settings is not None:                          # R26: findings that BLOCK cannot be confirmed away; the others need a yes
+            report = lint(snap, plan, sim, self.lint_settings, self.enforce)
+            if report.blocked:
+                raise Rejected("R26.blocked_by_lint", report.explain())
+            if report.needs_confirmation and not confirmed:
+                raise Rejected("R26.confirmation_required", report.explain())
         vault_bytes = self._vault_bytes(snap, plan, sim.states)
         self.vault.check_capacity(vault_bytes)                      # R12: before anything changes
         plan_id = self.ids() if plan_id is None else plan_id

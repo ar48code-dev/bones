@@ -119,6 +119,22 @@ the entries (`a:file`, `x`) and (`a`, `file:x`) get the same root and the first 
   test oracle for `deep`.
 - Not wired in yet: the approval token (T22) will bind to the state root; nothing in the engine calls `build_manifest` today.
 
+## Plan linter (T21; R26)
+`bones/linter.py`, evaluated on the simulated FINAL state, shown in `Preview.lint` before anyone approves. Opt-in: `Engine(lint_settings=...)`; without it
+the engine behaves exactly as before.
+- **L1 blast radius** asks for an EXTRA CONFIRMATION (it does not forbid). It fires when the plan changes MORE than 40% of the scope's entries (the root is
+  not counted) or loses MORE than 25% of its bytes; both are strict comparisons in exact fractions. "Changes" counts the entries of the scope as it is
+  now that will not survive unchanged at the same path (moved, removed, replaced, chmod-ed; modification times ignored); a moved folder counts every entry
+  in it; entries the plan creates are not counted. "Loses bytes" counts content (by SHA-256) that no longer exists anywhere after the plan, so a move or a copy loses none.
+- **L2 never-touch globs** BLOCK: a step whose resolved path matches a declared glob. **L3 must-exist paths** BLOCK: a declared path that would not exist
+  after the plan, naming the step that made it disappear (or "already missing before the plan").
+- The glob language is small on purpose: `*`, `?` and `[set]` match inside ONE path component and never cross `/` (Python's `fnmatch` lets `*` cross it);
+  `**` as a whole component matches any number of components; a pattern that matches a folder also covers everything beneath it; matching is literal
+  (case-sensitive, no normalisation, no substring or prefix matching). `must_exist` entries are literal paths: `*` in one is an ordinary character.
+- Engine: a blocking finding makes `apply` raise `R26.blocked_by_lint` and a confirmation does not unblock it; a blast radius raises
+  `R26.confirmation_required` until `confirmed=True`. The gate runs before the plan id, the pre-plan snapshot and the first journal record, so a refused
+  plan leaves no trace. Undo is never linted. R11's big-plan confirmation and R26's share the single `confirmed` flag: one yes covers every warning the person was shown.
+
 ## Ed25519 (T11a; R17)
 `bones/ed25519.py` follows RFC 8032 section 5.1 on the curve -x^2 + y^2 = 1 + d x^2 y^2 over GF(2^255 - 19), points in extended coordinates,
 addition law for a = -1. It is NOT constant-time (Python integers). Checked against RFC 8032 section 7.1 TEST 1, 2 and 3 for public key,
