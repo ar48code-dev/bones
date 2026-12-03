@@ -8,7 +8,7 @@ import json
 import os
 import tempfile
 
-from hypothesis import given, settings, strategies as st
+from hypothesis import example, given, settings, strategies as st
 
 from bones.ed25519 import Ed25519
 from bones.errors import PolicyInvalid
@@ -19,7 +19,9 @@ SK, PK = Ed25519.generate_keypair()
 OTHER_SK, _ = Ed25519.generate_keypair()
 
 names = st.text(alphabet=st.characters(min_codepoint=0x20, max_codepoint=0x7E, blacklist_characters="/\\\"'"), min_size=1, max_size=12)
-rel_paths = st.lists(names, min_size=1, max_size=3).map("/".join)
+# a protected path the loader accepts: no "." or ".." component (those are refused, correctly, even when signed)
+safe_names = names.filter(lambda n: n not in (".", ".."))
+rel_paths = st.lists(safe_names, min_size=1, max_size=3).map("/".join)
 
 bodies = st.fixed_dictionaries({
     "version": st.just(1),
@@ -37,6 +39,7 @@ def write(tmp, doc):
     return path
 
 
+@example(body={"version": 1, "scope_roots": [], "protected_paths": ["a"], "limits": {}, "allowlists": {}, "created_at": "2026-12-02T00:00:00Z"}, position=0, flip=1)
 @settings(max_examples=60)
 @given(body=bodies, position=st.integers(0, 10**6), flip=st.integers(1, 255))
 def test_any_single_byte_change_is_refused_or_changes_nothing(body, position, flip):
@@ -144,3 +147,21 @@ def test_arbitrary_json_only_ever_raises_policy_invalid(doc):
         except PolicyInvalid:
             return
         raise AssertionError("arbitrary JSON was accepted as a policy")
+
+
+@settings(max_examples=300)
+@given(body=bodies)
+def test_the_generator_only_produces_policies_the_loader_accepts(body):
+    """A property of the PROPERTY: without this, a generator that drifts into invalid policies makes the tamper tests fail for the
+    wrong reason (it did, once: protected path '.' on Python 3.11)."""
+    with tempfile.TemporaryDirectory() as tmp:
+        load_policy(write(tmp, sign_policy(body, SK)), pinned_public_key=PK)
+
+
+@settings(max_examples=200)
+@given(parts=st.lists(safe_names, min_size=1, max_size=3))
+def test_a_generated_path_never_has_a_dot_component_and_the_loader_accepts_it(parts):
+    assert all(p not in (".", "..") for p in parts)
+    with tempfile.TemporaryDirectory() as tmp:
+        body = {"version": 1, "scope_roots": [], "protected_paths": ["/".join(parts)], "limits": {}, "allowlists": {}, "created_at": "2026-12-02T00:00:00Z"}
+        load_policy(write(tmp, sign_policy(body, SK)), pinned_public_key=PK)
