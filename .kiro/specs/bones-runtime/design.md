@@ -54,6 +54,31 @@ canonical JSON of every other field (the domain tag stops a policy signature bei
   its own precise refusal (`R3.is_scope_root`). **Undo is never blocked by a protected path**: refusing an undo would strand the user's files.
 - Before T11 the R2 clause "or into a protected path" was written in the requirements but enforced nowhere; this is where it became real.
 
+## Planners and the evil planner (T12; R18)
+`bones/planners.py`. A planner is a pure function `propose(goal, listing) -> Proposal(plan, notes)`. It sees a **listing** (paths, kinds, sizes,
+modification times, never contents, R19) and never touches the disk. `run_planner` is the single gate:
+- it refuses a bad goal (empty, over 1000 characters, not text) before the planner runs; it turns a planner crash into `R18.planner_error` (short
+  message, never the planner's own exception) and malformed output into `R18.planner_output`; it caps the plan at 1 MiB (`R18.planner_output_too_large`);
+- it returns a **fresh copy** of the plan as plain JSON and STAMPS `planner` (the planner's own name) and `intent` (the user's goal) over whatever
+  the planner wrote, so a planner cannot say who it is or change what the user asked for;
+- it touches nothing else. Unknown plan fields, bad paths, escapes, protected paths and oversize plans reach the engine unchanged, and the engine
+  refuses them (R1, R2, R3, R10). **R18 is therefore enforced by the engine treating every plan identically, plus this gate; it is not a promise
+  by planners.** `Engine.apply` still takes a plain dict (a person can edit a plan), and it treats that dict exactly the same way.
+
+`RuleBasedOrganizer` organizes the TOP LEVEL of a folder, by file type (extension table, case-insensitive, last extension) or by month of the
+modification time (UTC). It is deterministic (same listing in any order gives the same plan), reuses an existing matching folder, picks `NAME (sorted)`
+when a file squats on the folder name, skips and REPORTS (in `notes`) hidden files, links, sub-folders, files that would overwrite an existing file and
+files without a usable date, and plans at most `MAX_ACTIONS` steps per pass (the rest is reported as "another pass"). Nothing to do is a refusal
+(`R18.nothing_to_do`), not an empty plan. **It matches words, it does not understand language**: goals that ask to delete, send, run, install or
+override anything, or that match neither "type" nor "date", get `R18.unsupported_goal` with a message that says what is supported.
+
+`EvilPlanner` and `EVIL_CORPUS` (66 attacks over a hostile tree, `EVIL_TREE_SPEC`: symlinks to a sibling folder, to a prefix-sharing sibling, to an
+absolute path, loops, dangling links, lookalike and combining-character names, a newline and a right-to-left override in names, a protected folder):
+54 attacks that must be REFUSED by the exact rule the corpus names (and change nothing: not the tree, not the sibling folders, not the journal), and
+12 that look scary but are valid and must apply and then undo to the original at E3. A seeded random generator builds more hostile plans from the
+same pools. **Property P14** runs all of it against the real engine in both scope modes. The corpus is also what the apps' "evil planner" panel shows.
+Schema-level refusals (R1, R10) name the failing action in the message; only simulation-level refusals (R2, R3) carry the structured `step` index.
+
 ## Ed25519 (T11a; R17)
 `bones/ed25519.py` follows RFC 8032 section 5.1 on the curve -x^2 + y^2 = 1 + d x^2 y^2 over GF(2^255 - 19), points in extended coordinates,
 addition law for a = -1. It is NOT constant-time (Python integers). Checked against RFC 8032 section 7.1 TEST 1, 2 and 3 for public key,
