@@ -10,7 +10,7 @@ after or inside a longer number is found. The price is false alarms: a random di
 than not (measured in docs/BUILD_LOG.md). The check errs towards hiding; masked file names are mapped back to the real names in the plan.
 
 Every pattern is anchored with a look-behind so a match cannot restart inside a long run of the same characters; running time is linear in
-the text, and `MAX_MASK_CHARS` bounds the text. Pure standard library, no disk, no clock."""
+the text per round, and `MAX_MASK_CHARS` bounds the text; rounds repeat until nothing more is masked (at most MAX_ROUNDS). Pure standard library, no disk, no clock."""
 from __future__ import annotations
 
 import ipaddress
@@ -19,6 +19,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 
 MAX_MASK_CHARS = 1_000_000
+MAX_ROUNDS = 8
 PLACEHOLDERS: Mapping[str, str] = {"email": "[EMAIL]", "phone": "[PHONE]", "card": "[CARD]", "ip": "[IP]", "secret": "[SECRET]"}
 CARD_MIN, CARD_MAX = 13, 19
 DEFAULT_FILE_BYTES = 64 * 1024
@@ -165,12 +166,7 @@ def _mask_phone(m: re.Match[str], counts: dict[str, int]) -> str:
     return _count(counts, "phone")
 
 
-def mask(text: str) -> Masked:
-    if not isinstance(text, str):
-        raise TypeError("mask needs text")
-    if len(text) > MAX_MASK_CHARS:
-        raise ValueError(f"text longer than {MAX_MASK_CHARS} characters")
-    counts: dict[str, int] = {}
+def _one_round(text: str, counts: dict[str, int]) -> str:
     text = _PEM.sub(lambda m: _count(counts, "secret"), text)
     text = _KEYS.sub(lambda m: _count(counts, "secret"), text)
     text = _ASSIGN.sub(lambda m: m.group("name") + m.group("sep") + m.group("quote") + _count(counts, "secret"), text)
@@ -179,8 +175,25 @@ def mask(text: str) -> Masked:
     text = _IPV4.sub(lambda m: _count(counts, "ip"), text)
     text = _IPV6_CANDIDATE.sub(lambda m: _mask_ipv6(m, counts), text)
     text = _mask_cards(text, counts)
-    text = _PHONE.sub(lambda m: _mask_phone(m, counts), text)
-    return Masked(text, counts)
+    return _PHONE.sub(lambda m: _mask_phone(m, counts), text)
+
+
+def mask(text: str) -> Masked:
+    """Run the passes again until a round masks nothing: one replacement can uncover a match for an earlier pass (the digits before `0::` hide
+    it from the IPv6 pass until the card pass has replaced them). That makes masking twice change nothing by construction. If the text has not
+    settled after MAX_ROUNDS the call fails (nothing is returned) rather than return text that may still hold something."""
+    if not isinstance(text, str):
+        raise TypeError("mask needs text")
+    if len(text) > MAX_MASK_CHARS:
+        raise ValueError(f"text longer than {MAX_MASK_CHARS} characters")
+    total: dict[str, int] = {}
+    for _ in range(MAX_ROUNDS):
+        counts: dict[str, int] = {}
+        text = _one_round(text, counts)
+        if not counts:
+            return Masked(text, total)
+        total = merge_counts(total, counts)
+    raise ValueError(f"masking did not settle after {MAX_ROUNDS} rounds")
 
 
 def mask_text(text: str) -> str:

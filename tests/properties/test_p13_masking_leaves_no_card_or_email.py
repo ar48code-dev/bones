@@ -51,3 +51,13 @@ def test_p13_an_email_put_into_text_does_not_survive_masking(address, before, af
 @given(text=st.text(st.sampled_from(list("abcdefgh ,.\n-;")), max_size=80))
 def test_p13_text_with_nothing_to_mask_is_returned_unchanged(text):
     assert mask(text).text == text and mask(text).counts == {}
+PIECES = st.sampled_from(["4111111111111111", "5500 0000 0000 0004", "a@b.co", "x.y@z.org", "10.0.0.1", "::1", "0::", "fe80::1", "+1 415-555-2671", "(415) 555-2671",
+                          "password=hunter2secret", "Bearer abcdefghijklmnop1234", "AK" + "IA" + "IOSFODNN7EXAMPLE", ":", ".", "@", " ", "-", "0", "1", "9", "\n", "[CARD]", "[IP]", "ab"])
+@settings(max_examples=500, deadline=None)
+@given(parts=st.lists(PIECES, min_size=1, max_size=14))
+def test_p13_masking_twice_changes_nothing_for_any_mix_of_pieces(parts):
+    text = "".join(parts)
+    once = mask(text)
+    again = mask(once.text)
+    assert again.text == once.text and again.counts == {}, (text, once.text, again.text)
+    assert leftover_cards(once.text) == []

@@ -332,3 +332,20 @@ def test_a_plan_that_is_not_shaped_like_a_plan_is_passed_on_for_the_engine_to_re
         def propose(self, goal, listing):
             return Proposal({"actions": "nope"})
     assert run_planner(Odd([]), "tidy", TREE).plan["actions"] == "nope"
+# --- masking twice changes nothing, even when one replacement uncovers a match for an earlier pass ---------------------------------
+@pytest.mark.parametrize("text", [
+    "4111111111111111" + "5500000000000004" + "0::",           # found by the P13 property on Python 3.11: "0::" is an IPv6 address once the digits before it are gone
+    "4111111111111111" + "0::", "4111111111111111" + "::1", "4111111111111111" + "a@b.co", "4111111111111111" + "10.0.0.1",
+    "4111111111111111" + "+1 415-555-2671", "x" + "4111111111111111" + "2001:db8::1", "4111-1111-1111-1111" + "0::",
+])
+def test_one_replacement_that_uncovers_a_match_for_an_earlier_pass_is_still_masked_in_the_same_call(text):
+    once = mask(text)
+    again = mask(once.text)
+    assert again.text == once.text and again.counts == {}, (text, once.text, again.text)
+def test_the_counts_include_what_the_later_rounds_found():
+    out = mask("4111111111111111" + "0::")
+    assert out.text == "[CARD][IP]" and out.counts == {"card": 1, "ip": 1}
+def test_masking_stops_after_a_fixed_number_of_rounds_and_says_so_if_it_has_not_settled(monkeypatch):
+    monkeypatch.setattr(masking, "MAX_ROUNDS", 1)
+    with pytest.raises(ValueError, match="did not settle"):
+        mask("4111111111111111" + "0::")

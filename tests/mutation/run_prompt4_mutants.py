@@ -91,6 +91,8 @@ MUTANTS: dict[str, tuple] = {
     "C16 masking: a masked folder prefix is not mapped back": (PL, "        if head in table:\n", "        if False:\n", KT, 1),
     "C17 masking: a placeholder contains a digit": (MK, '"card": "[CARD]"', '"card": "[CARD1]"', KT, 1),
     "C18 masking: a consent may name a folder-escaping path": (MK, 'or ".." in p.split("/"):', ":", KT, 1),
+    "C20 masking: only the first round of passes runs and the result is returned as it is": (MK, "        if not counts:\n            return Masked(text, total)\n        total = merge_counts(total, counts)\n", "        total = merge_counts(total, counts)\n        return Masked(text, total)\n", KT, 1),
+    "C21 masking: a text that has not settled is returned instead of refused": (MK, '    raise ValueError(f"masking did not settle after {MAX_ROUNDS} rounds")', "    return Masked(text, total)", KT, 1),
 }
 
 
