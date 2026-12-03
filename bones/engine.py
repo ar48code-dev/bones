@@ -23,16 +23,20 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Iterable
 
 from .actions import Action, Chmod, Copy, Mkdir, Move, Plan, Trash, validate_plan
+from .approval import Approver, lint_settings_dict, plan_hash as compute_plan_hash, scope_id as compute_scope_id
 from .errors import Conflict, Rejected
 from .fsstate import Snapshot, read_at, signature, snapshot_from_bytes, snapshot_to_bytes, take
 from .ioops import Ops
 from .journal import Journal, Record, canonical
 from .linter import LintReport, LintSettings, lint
+from .manifest import manifest_from_snapshot, state_root as compute_state_root
 from .scope import Scope
 from .policy import normalize_protected
 from .simulate import check_protected, default_enforce_permissions, simulate_plan
 from .summary import Summary, SummaryConfig, summarize
+from .receipts import ReceiptWriter
 from .vault import Vault
+from .version import RUNTIME_VERSION
 
 _ID = re.compile(r"[0-9a-f]{8,64}")
 Parts = tuple[str, ...]
@@ -65,6 +69,8 @@ class Preview:
     message: str = ""
     summary: Summary | None = None   # grouped counts and whether confirmation is needed (R11)
     lint: LintReport | None = None   # the three plan-lint rules on the simulated final state (R26); None when no lint settings are set
+    plan_hash: str | None = None     # what an approval token binds to (R27); None when the engine has no approver
+    state_root: str | None = None    # SHA-256 over the manifest of the scope that was simulated (R23)
 
 
 @dataclass(frozen=True)
@@ -197,9 +203,16 @@ class Engine:
                  ids: Callable[[], str] | None = None, vault_max_bytes: int | None = None, vault_retention_ns: int | None = None,
                  enforce_permissions: bool | None = None, recover_on_start: bool = True, rollback_on_failure: bool = True,
                  summary_config: SummaryConfig | None = None, protected_paths: Iterable[str] = (),
-                 lint_settings: LintSettings | None = None) -> None:
+                 lint_settings: LintSettings | None = None, approver: Approver | None = None, require_approval: bool = False,
+                 policy_hash: str = "", receipts: ReceiptWriter | None = None) -> None:
         self.scope = scope
         self.lint_settings = lint_settings                 # R26; None = no linting (the engine behaves as before)
+        if require_approval and approver is None:
+            raise ValueError("require_approval needs an approver")
+        if not isinstance(policy_hash, str) or len(policy_hash) > 128:
+            raise ValueError("policy_hash must be a short text")
+        self.approver, self.require_approval, self.policy_hash = approver, require_approval, policy_hash     # R27; no approver = no approval
+        self.receipts = receipts                            # R28; None = no receipts (the engine behaves as before)
         self.protected: tuple[tuple[str, ...], ...] = tuple(normalize_protected(p) for p in protected_paths)   # R2, R17; ValueError if malformed
         self.rollback_on_failure = rollback_on_failure
         self.summary_config = summary_config or SummaryConfig()
@@ -210,6 +223,10 @@ class Engine:
         self.ids = ids or (lambda: uuid.uuid4().hex)
         self.enforce = default_enforce_permissions() if enforce_permissions is None else enforce_permissions
         self.journal = Journal(self.state_dir, scope_mode=scope.mode, rename_mode=self.ops.rename_mode, ops=self.ops, clock=clock)
+        if self.approver is not None:                       # a restart must remember which approvals were used: the journal is the memory
+            for rec in self.journal.records():
+                if rec.kind == "approval":
+                    self.approver.consume(rec.data["nonce_sha256"])
         self.vault = Vault(os.path.join(self.state_dir, "vault"), ops=self.ops, max_bytes=vault_max_bytes,
                            retention_ns=vault_retention_ns, clock=clock)
         self.snapshot_dir = os.path.join(self.state_dir, "snapshots")
@@ -275,8 +292,18 @@ class Engine:
             return Preview(False, failed_step=exc.step, rule=exc.rule, message=exc.message)
         vault_bytes = self._vault_bytes(snap, plan, sim.states)
         report = lint(snap, plan, sim, self.lint_settings, self.enforce) if self.lint_settings is not None else None
+        root, phash = self._approval_binding(plan, snap)
         return Preview(True, plan.risk_badge.value, tuple(c.value for c in plan.controls), vault_bytes,
-                       summary=summarize(plan, self.summary_config), lint=report)
+                       summary=summarize(plan, self.summary_config), lint=report, plan_hash=phash, state_root=root)
+
+    def _approval_binding(self, plan: Plan, snap: Snapshot) -> tuple[str | None, str | None]:
+        """(state root, plan hash) of the plan as simulated, or (None, None) when there is no approver. The root comes from the SAME snapshot
+        the simulator used, so what is approved is exactly what was simulated."""
+        if self.approver is None:
+            return None, None
+        root = compute_state_root(manifest_from_snapshot(snap))
+        lint_dict = lint_settings_dict(self.lint_settings)
+        return root, compute_plan_hash(plan.to_dict()["actions"], compute_scope_id(self.scope.root_path), lint_dict, root, self.policy_hash, RUNTIME_VERSION)
 
     def _validate_and_simulate(self, plan_dict: Any):
         plan = validate_plan(plan_dict)
@@ -293,13 +320,58 @@ class Engine:
                 return state
         return None
 
-    def apply(self, plan_dict: Any, *, plan_id: str | None = None, confirmed: bool = False) -> ApplyResult:
+    def apply(self, plan_dict: Any, *, plan_id: str | None = None, confirmed: bool = False, approval: str | None = None) -> ApplyResult:
+        """Run a plan (see `_apply`). When a receipt writer is set, every plan that FINISHES, applied, aborted or failed, gets one signed
+        receipt (R28). A refused plan changed nothing and gets none."""
+        if self.receipts is None:
+            return self._apply(plan_dict, plan_id=plan_id, confirmed=confirmed, approval=approval)
+        started = self.clock()
+        root_before = self._state_root_now()
+        result = self._apply(plan_dict, plan_id=plan_id, confirmed=confirmed, approval=approval)
+        self._write_receipt(plan_dict, result, started, root_before)
+        return result
+
+    def _state_root_now(self) -> str:
+        return compute_state_root(manifest_from_snapshot(take(self.scope)))
+
+    def _write_receipt(self, plan_dict: Any, result: ApplyResult, started: int, root_before: str) -> None:
+        state = self.plans()[result.plan_id]
+        steps = []
+        for index in sorted(state.steps):
+            st = state.steps[index]
+            if st.intent is None:
+                continue
+            where = {k: st.intent.data[k] for k in ("src", "dst", "path") if k in st.intent.data}       # an E2 signature has no names: say WHERE
+            steps.append({"step": index, "op": st.intent.data.get("op"), **where, "before": st.intent.data.get("pre"),
+                          "after": st.done.data.get("post") if st.done is not None else None,
+                          "result": "undone" if st.undone else "done" if st.done is not None else "failed"})
+        approval = next((r for r in self.journal.records() if r.kind == "approval" and r.data.get("plan_id") == result.plan_id), None)
+        meta = plan_dict if isinstance(plan_dict, dict) else {}
+        self.receipts.append({
+            "plan_id": result.plan_id, "intent": str(meta.get("intent") or "")[:1000], "planner": str(meta.get("planner") or "")[:1000],
+            "status": result.status, "scope_mode": self.scope.mode, "rename_mode": self.ops.rename_mode,
+            "state_root_before": root_before, "state_root_after": self._state_root_now(),
+            "approval_nonce_sha256": approval.data["nonce_sha256"] if approval else None, "steps": steps,
+            "journal": {"records": len(self.journal.records()), "head": self.journal.head},
+            "runtime_version": RUNTIME_VERSION, "started_ns": started})
+
+    def _apply(self, plan_dict: Any, *, plan_id: str | None = None, confirmed: bool = False, approval: str | None = None) -> ApplyResult:
         """Run a plan. Rejected (nothing changed, nothing journaled) if it fails validation, simulation or the vault capacity
         check. Otherwise returns "applied", or "failed" with the failing step (earlier steps stay done; see undo)."""
         unfinished = self._unfinished()
         if unfinished is not None:
             raise Conflict(f"plan {unfinished.plan_id} is unfinished ({unfinished.status}); recover or finish it first")
         plan, snap, sim = self._validate_and_simulate(plan_dict)
+        checked = None
+        if approval is not None and self.approver is None:
+            raise Rejected("R27.no_approver", "an approval token was given but this engine has no approver; nothing was run")
+        if self.approver is not None:                                # R27: the token is bound to this plan on this state of the folder
+            if approval is None:
+                if self.require_approval:
+                    raise Rejected("R27.approval_required", "this engine runs only plans a person approved; ask for an approval first")
+            else:
+                root, phash = self._approval_binding(plan, snap)
+                checked = self.approver.check(approval, phash, expected_state_root=root)
         summary = summarize(plan, self.summary_config)
         if summary.needs_confirmation and not confirmed:          # R11: a plan that can run, but is large, waits for a yes
             raise Rejected("R11.confirmation_required",
@@ -316,6 +388,9 @@ class Engine:
         if not (isinstance(plan_id, str) and _ID.fullmatch(plan_id)):
             raise Rejected("R1.bad_plan_id", "a plan id is 8 to 64 lowercase hex characters")
 
+        if checked is not None:                                      # the nonce is written down BEFORE the plan starts: a crash cannot make it reusable
+            self.journal.append("approval", {"plan_id": plan_id, "nonce_sha256": checked.nonce_sha256, "plan_hash": checked.plan_hash})
+            self.approver.consume(checked.nonce_sha256)
         pre = snapshot_to_bytes(snap)
         self.ops.makedirs(self.snapshot_dir)
         self.ops.write_atomic(os.path.join(self.snapshot_dir, f"{plan_id}.pre.json"), pre)   # durable BEFORE plan_begin
