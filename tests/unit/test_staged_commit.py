@@ -213,3 +213,37 @@ def test_stage_requires_a_positive_integer_amount(parts):
 def test_status_of_an_unknown_ref_is_none(parts):
     _, _, commit = parts
     assert commit.status("no-such-ref") is None
+
+
+# --- views(): the read-only snapshot the timeline (T14) is built from ------------------------------------------------
+def test_views_show_every_staged_commit_with_its_times_and_cannot_change_the_machine(parts):
+    clock, provider, commit = parts
+    ref1, exp1 = commit.stage({"amount": 100, "label": "rent"}, "k1")
+    clock.advance(50)
+    ref2, exp2 = commit.stage({"amount": 30}, "k2")
+    commit.commit(ref2, 30)
+    views = commit.views()
+    assert [v.ref for v in views] == [ref1, ref2]                       # in the order they were staged
+    first, second = views
+    assert (first.status, first.amount, first.staged_at, first.expires_at, first.captured_at) == (PENDING, None, 1_000, exp1, None)
+    assert (second.status, second.amount, second.staged_at, second.captured_at) == (COMMITTED, 30, 1_050, 1_050)
+    assert first.payload == {"amount": 100, "label": "rent"}
+    first.payload["amount"] = 999999                                    # a view is a copy: editing it changes nothing
+    assert commit.views()[0].payload["amount"] == 100
+    assert commit.commit(ref1, 100) == COMMITTED
+
+
+def test_views_follow_every_state_change(parts):
+    clock, provider, commit = parts
+    refs = [commit.stage({"amount": 10}, f"k{i}")[0] for i in range(4)]
+    commit.commit(refs[0], 10)
+    commit.refund(refs[0], 10)
+    commit.cancel(refs[1])
+    clock.set(1_000 + WINDOW_NS)
+    commit.check_expiry(refs[2])
+    states = {v.ref: v.status for v in commit.views()}
+    assert states == {refs[0]: REFUNDED, refs[1]: CANCELLED, refs[2]: EXPIRED, refs[3]: PENDING}
+
+
+def test_views_of_nothing_is_empty(parts):
+    assert parts[2].views() == ()

@@ -79,6 +79,27 @@ absolute path, loops, dangling links, lookalike and combining-character names, a
 same pools. **Property P14** runs all of it against the real engine in both scope modes. The corpus is also what the apps' "evil planner" panel shows.
 Schema-level refusals (R1, R10) name the failing action in the message; only simulation-level refusals (R2, R3) carry the structured `step` index.
 
+## Timeline (T14; R20)
+`bones/timeline.py`: `build_timeline(records, staged_views, blocked_entries, now_ns) -> Timeline` is a pure function over three read-only sources:
+the journal replay (plans), `StagedCommit.views()` (staged commits, read-only copies) and `BlockedLog.entries()` (a small bounded in-memory memory of
+refusals, because a refused plan writes nothing to the journal). One item per plan, per staged commit and per refusal, sorted by time (ties: journal,
+then staged, then blocked, then insertion order). `Timeline.to_dict()` is plain JSON for the front end.
+
+Each item: `ts_ns, source, id, state, title, detail, control, risk_badge, action, countdown_ns`.
+- **state**: executed, undone, pending, cancelled, expired, committed, refunded, blocked, failed.
+- **action** is "undo" exactly when `Engine.undo(that plan)` would be accepted: the most recent plan that is not undone or aborted (R29). A plan whose
+  undo stopped at a conflict is live, so it offers "undo" again for after the user resolves the conflict. An interrupted plan offers nothing (recovery
+  decides). "cancel" is offered for a pending staged commit while `now < expires_at`. Otherwise `None`. A property test drives random sequences of REAL
+  engine and staged-commit operations and checks this, the ordering, the counts and the countdown against the engine itself.
+- **countdown_ns** is the time left in the window, only for pending items, never negative; at the deadline it is 0 and "cancel" is gone.
+- **risk_badge is the CURRENT exposure** (R16). Pending is PARTIALLY_REVERSIBLE; committed and refunded are NO_UNDO (a refund is a new step, never an
+  undo, and the text never calls it one). FULLY_REVERSIBLE on an undone, rolled-back, cancelled, expired or refused item means nothing irreversible
+  happened or remains. A rolled-back plan whose rollback was NOT verified is PARTIALLY_REVERSIBLE and says "check the folder": it must never look as safe
+  as a verified one. A provider commit that failed is PARTIALLY_REVERSIBLE and says to reconcile with the provider before trying again.
+- **control**: JOURNAL_UNDO for plans, STAGED_COMMIT for staged commits, HARD_GATE for a refusal by `R10.hard_gate`.
+- Titles and messages are DATA from planners and users, cut to 200 and 500 characters; a front end must escape them (never insert them as HTML).
+Limit: the timeline shows what the journal and the staged commits record. It does not know about a staged commit the caller never passed to it.
+
 ## Ed25519 (T11a; R17)
 `bones/ed25519.py` follows RFC 8032 section 5.1 on the curve -x^2 + y^2 = 1 + d x^2 y^2 over GF(2^255 - 19), points in extended coordinates,
 addition law for a = -1. It is NOT constant-time (Python integers). Checked against RFC 8032 section 7.1 TEST 1, 2 and 3 for public key,

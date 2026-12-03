@@ -10,6 +10,8 @@ later become REFUNDED (a new, separate compensating step: a refund is never call
 Standard library only. No module-level state."""
 from __future__ import annotations
 
+import copy
+from dataclasses import dataclass
 from typing import Any, Callable, Dict, Optional, Protocol, Tuple
 
 PENDING = "pending"
@@ -34,11 +36,23 @@ def _is_positive_int(value: Any) -> bool:
     return isinstance(value, int) and not isinstance(value, bool) and value > 0
 
 
-class _Record:
-    __slots__ = ("ref", "payload", "key", "expires_at", "status", "amount", "captured_at")
+@dataclass(frozen=True)
+class StagedView:
+    """A read-only copy of one staged commit, for the timeline (R20). Changing it changes nothing in the state machine."""
+    ref: str
+    payload: Dict[str, Any]
+    status: str
+    staged_at: int
+    expires_at: int
+    amount: Optional[int]
+    captured_at: Optional[int]
 
-    def __init__(self, ref: str, payload: Dict[str, Any], key: str, expires_at: int) -> None:
-        self.ref, self.payload, self.key, self.expires_at = ref, payload, key, expires_at
+
+class _Record:
+    __slots__ = ("ref", "payload", "key", "staged_at", "expires_at", "status", "amount", "captured_at")
+
+    def __init__(self, ref: str, payload: Dict[str, Any], key: str, staged_at: int, expires_at: int) -> None:
+        self.ref, self.payload, self.key, self.staged_at, self.expires_at = ref, payload, key, staged_at, expires_at
         self.status: str = PENDING
         self.amount: Optional[int] = None
         self.captured_at: Optional[int] = None
@@ -64,7 +78,7 @@ class StagedCommit:
                 raise ValueError("idempotency key already used with a different payload")
             return rec.ref, rec.expires_at
         ref, expires_at = self._provider.stage(dict(payload), idempotency_key)
-        self._records[ref] = _Record(ref, dict(payload), idempotency_key, expires_at)
+        self._records[ref] = _Record(ref, dict(payload), idempotency_key, self._clock(), expires_at)
         self._by_key[idempotency_key] = ref
         return ref, expires_at
 
@@ -134,3 +148,8 @@ class StagedCommit:
     def amount(self, ref: str) -> Optional[int]:
         rec = self._records.get(ref)
         return rec.amount if rec and rec.status in (COMMITTED, REFUNDED) else None
+
+    def views(self) -> Tuple[StagedView, ...]:
+        """Every staged commit, in the order they were staged, as read-only copies."""
+        return tuple(StagedView(r.ref, copy.deepcopy(r.payload), r.status, r.staged_at, r.expires_at, r.amount, r.captured_at)
+                     for r in self._records.values())
