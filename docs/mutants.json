@@ -2,9 +2,9 @@
   "command": "python tests/mutation/run_mutants.py",
   "commit": {
     "dirty": false,
-    "hash": "c3dafce47b68b266671aa83b8578ce2f809faf8b"
+    "hash": "c1c3bef28051192452eebb652b784915ea661008"
   },
-  "generated_at_utc": "2026-12-03T16:13:24Z",
+  "generated_at_utc": "2026-12-03T18:01:30Z",
   "killed": 8,
   "mutants": [
     {
@@ -14,7 +14,7 @@
       "id": "M1",
       "killed_by": "tests/unit/test_engine.py::test_apply_then_undo_restores_the_scope_at_e3[fdwalk]",
       "name": "undo does not restore folder modification times",
-      "seconds": 12.8,
+      "seconds": 2.8,
       "status": "killed",
       "tests_run": [
         "tests/unit/test_engine.py",
@@ -29,7 +29,7 @@
       "id": "M2",
       "killed_by": "tests/unit/test_engine.py::test_inverse_information_is_in_the_journal_before_the_effect",
       "name": "the intent record is written after the effect instead of before the effect",
-      "seconds": 18.8,
+      "seconds": 2.7,
       "status": "killed",
       "tests_run": [
         "tests/unit/test_engine.py",
@@ -45,7 +45,7 @@
       "id": "M3",
       "killed_by": "tests/unit/test_engine.py::test_the_state_directory_must_be_outside_the_scope",
       "name": "the check that the state folder is outside the scope compares text prefixes instead of path components",
-      "seconds": 45.4,
+      "seconds": 2.6,
       "status": "killed",
       "tests_run": [
         "tests/unit/test_engine.py",
@@ -60,7 +60,7 @@
       "id": "M4",
       "killed_by": "tests/unit/test_engine.py::test_an_edit_after_the_plan_is_preserved_and_reported_as_a_conflict",
       "name": "undo does not check whether the file changed since the plan ran (it overwrites the user's edit)",
-      "seconds": 42.2,
+      "seconds": 2.7,
       "status": "killed",
       "tests_run": [
         "tests/unit/test_engine.py",
@@ -76,7 +76,7 @@
       "id": "M5",
       "killed_by": "tests/unit/test_simulate.py::test_rejections_name_their_rule[action1-R3.destination_exists]",
       "name": "the simulator ignores 'the destination already exists' for a move",
-      "seconds": 33.6,
+      "seconds": 2.2,
       "status": "killed",
       "tests_run": [
         "tests/unit/test_simulate.py",
@@ -91,7 +91,7 @@
       "id": "M6",
       "killed_by": "tests/unit/test_journal.py::test_known_answer_the_hash_input_is_what_the_design_says",
       "name": "the journal's record hash leaves out the previous record's hash",
-      "seconds": 33.8,
+      "seconds": 3.4,
       "status": "killed",
       "tests_run": [
         "tests/unit/test_journal.py",
@@ -106,7 +106,7 @@
       "id": "M7",
       "killed_by": "tests/unit/test_atomic_plans.py::test_a_failing_step_rolls_the_earlier_steps_back_to_e3_and_reports_it",
       "name": "an atomic plan does not roll back when a step fails",
-      "seconds": 33.9,
+      "seconds": 3.3,
       "status": "killed",
       "tests_run": [
         "tests/unit/test_atomic_plans.py",
@@ -121,7 +121,7 @@
       "id": "M8",
       "killed_by": "tests/unit/test_engine.py::test_a_second_undo_changes_nothing_and_says_so",
       "name": "a second undo is not a no-op (undone plans are undone again)",
-      "seconds": 32.4,
+      "seconds": 3.5,
       "status": "killed",
       "tests_run": [
         "tests/unit/test_engine.py",
@@ -130,8 +130,25 @@
       "why": "Pressing undo twice moves things again: the second press damages what the first one restored."
     }
   ],
-  "note": "The mutants are hand-written and each runs against a subset of the tests (the files listed per mutant), so killed/total says these planted bugs are noticed, not that every bug would be. Other runners in tests/mutation/ cover another 156 bugs area by area. A survivor is a gap in the tests. fuzz_detects is a separate question and never changes the kill count.",
+  "note": "The mutants are hand-written and each runs against a subset of the tests (the files listed per mutant), so killed/total says these planted bugs are noticed, not that every bug would be. Other runners in tests/mutation/ cover more bugs area by area (see other_planted). A survivor is a gap in the tests. fuzz_detects is a separate question and never changes the kill count.",
   "ok": true,
+  "other_planted": {
+    "by_runner": {
+      "run_atomic_mutants.py": 8,
+      "run_commit_mutants.py": 12,
+      "run_crash_mutants.py": 10,
+      "run_engine_mutants.py": 10,
+      "run_p15_mutants.py": 9,
+      "run_planner_mutants.py": 24,
+      "run_policy_mutants.py": 19,
+      "run_prompt3_mutants.py": 36,
+      "run_prompt4_mutants.py": 66,
+      "run_summary_mutants.py": 10,
+      "run_timeline_mutants.py": 18
+    },
+    "not_counted": [],
+    "total": 222
+  },
   "python": "3.10.12",
   "schema": 1,
   "survivors": [],
