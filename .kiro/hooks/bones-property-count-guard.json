@@ -4,14 +4,13 @@
     {
       "name": "BONES property-count guard",
       "trigger": "PostFileSave",
+      "description": "After saving a property test, fail if the number of property tests or @given decorators dropped below the baseline (honesty rule 4). Exit 1 = dropped.",
+      "matcher": "(^|/)tests/properties/[^/]+\\.py$",
       "action": {
         "type": "command",
-        "command": "python3 scripts/hooks/check_properties.py"
-      },
-      "description": "After saving a property test, fail if the number of property tests dropped below the baseline in tests/properties/.baseline.json (honesty rule 4). Exit 1 = dropped.",
-      "matcher": "tests/properties/**",
-      "timeout": 30,
-      "enabled": true
+        "command": "python3 scripts/hooks/check_properties.py",
+        "timeout": 30
+      }
     }
   ]
 }

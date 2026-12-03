@@ -4,14 +4,13 @@
     {
       "name": "BONES core tests on save",
       "trigger": "PostFileSave",
+      "description": "After saving bones/<module>.py, run only the tests named after that module (fast profile, temp files in RAM).",
+      "matcher": "(^|/)bones/[^/]+\\.py$",
       "action": {
         "type": "command",
-        "command": "sh scripts/hooks/run_core_tests.sh"
-      },
-      "description": "After saving runtime code, run the unit and property tests (quiet, stops at the first failure). Uses .venv when present.",
-      "matcher": "bones/**/*.py",
-      "timeout": 120,
-      "enabled": true
+        "command": "sh scripts/hooks/run_core_tests.sh",
+        "timeout": 120
+      }
     }
   ]
 }

@@ -4,12 +4,11 @@
     {
       "name": "BONES build log on Stop",
       "trigger": "Stop",
+      "description": "At the end of an agent turn, ask Kiro to record a missing BUILD_LOG row (evidence for the write-up). Does nothing when a row already exists.",
       "action": {
-        "type": "askAgent",
-        "prompt": "Append a dated entry to docs/BUILD_LOG.md: tasks completed, tests run with real results, bugs found, which Kiro features and models were used. Facts only."
-      },
-      "description": "At the end of each agent turn, ask Kiro to record facts in docs/BUILD_LOG.md (evidence for the write-up).",
-      "enabled": true
+        "type": "agent",
+        "prompt": "Only if this turn finished a task or changed tests, and docs/BUILD_LOG.md has no row for it yet, append one row: what was built, tests run with their real counts and exit code, bugs found, Kiro features used. Facts only, no dates or schedules beyond the Date column. If a row already exists or nothing was finished, do nothing."
+      }
     }
   ]
 }
