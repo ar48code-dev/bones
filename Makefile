@@ -1,4 +1,4 @@
-.PHONY: test test-all props fuzz orbit second-chance
+.PHONY: test test-all props fuzz mutants orbit second-chance
 SEED   ?= 20261127
 TRIALS ?= 300
 # Use the project's virtual environment when it exists (no need to activate it); override with `make test PY=python3.11`.
@@ -12,6 +12,8 @@ props:          ## property-based tests only (fast profile)
 	$(PY) -m pytest -q tests/properties --hypothesis-profile=fast
 fuzz:           ## randomized proof run on the real engine; override with `make fuzz SEED=7 TRIALS=1000`
 	$(PY) -m bones.fuzz --trials $(TRIALS) --seed $(SEED) --out docs/scorecard.json
+mutants:        ## the headline planted bugs (R25) -> docs/mutants.json; `make fuzz` afterwards embeds the result in docs/scorecard.json
+	$(PY) tests/mutation/run_mutants.py --out docs/mutants.json
 orbit:          ## local ORBIT app on http://127.0.0.1:8000
 	$(PY) -m uvicorn apps.orbit.server:app --port 8000
 second-chance:  ## local Second Chance app on http://127.0.0.1:8001

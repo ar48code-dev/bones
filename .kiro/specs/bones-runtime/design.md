@@ -147,6 +147,16 @@ seed, commit (and whether the tree was dirty), counts per check and mode, the le
 files, ACLs, ownership and failures injected into single effects. A clean scorecard is evidence, not a proof; the harness is also checked by planting
 bugs in the runtime and in the harness itself (a harness that cannot fail proves nothing).
 
+## Mutation testing (T19; R25)
+`make mutants` runs `tests/mutation/run_mutants.py`: eight headline planted bugs (M1 to M8) from the design, each a small exact patch of a throwaway copy of
+`bones/` and `tests/`, run against a NAMED SUBSET of the tests. A patch declares how many times its text occurs and ALL of them are replaced (a bug such as
+"undo does not check what changed" lives in four places); a wrong count stops the run. Killed means a test failed with an assertion, `pytest.fail` or an
+error the runtime itself raised; a collection error, a timeout or any other crash is an ERROR, never a kill. A survivor is a test gap. Each mutant is also
+run through the fuzz harness for a few trials and that result (`fuzz_detects`) is reported separately and never changes the kill count. Result:
+`docs/mutants.json`, embedded into `docs/scorecard.json` by `make fuzz`. Another 156 planted bugs live in the per-area `run_*_mutants.py` scripts (120 in the nine older ones, 36 in `run_prompt3_mutants.py`, counted from `len(MUTANTS)`).
+**M3 differs from the design's wording:** the scope resolver walks directory descriptors and compares no strings, so "scope check by string prefix" is
+planted in the nearest real place, the check that the state folder is outside the scope.
+
 ## Ed25519 (T11a; R17)
 `bones/ed25519.py` follows RFC 8032 section 5.1 on the curve -x^2 + y^2 = 1 + d x^2 y^2 over GF(2^255 - 19), points in extended coordinates,
 addition law for a = -1. It is NOT constant-time (Python integers). Checked against RFC 8032 section 7.1 TEST 1, 2 and 3 for public key,
