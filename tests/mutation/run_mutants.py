@@ -8,15 +8,16 @@ with an assertion (or with an error the runtime itself raises); a collection err
 ERROR and is never counted as a kill. A mutant nobody notices SURVIVED, and every survivor is a gap in the tests.
 
 What this does and does not show: the mutants are hand-written, and each runs against a SUBSET of the tests (the files named in the
-table), not the whole suite. Killed/total says these eight bugs are noticed; it does not say every bug would be. Another 156 planted bugs
-live in the other tests/mutation/run_*_mutants.py scripts, one per area (journal, crash recovery, atomic plans, policy, planners, timeline, fuzz,
-manifest, linter ...); counted from the files with `len(MUTANTS)` for each script.
+table), not the whole suite. Killed/total says these eight bugs are noticed; it does not say every bug would be. The other
+tests/mutation/run_*_mutants.py scripts hold more planted bugs, one runner per area (journal, crash recovery, atomic plans, policy, planners,
+timeline, approval, receipts, access, masking ...). The result file counts them from the source files (`other_planted`); no number is typed in.
 
 Each mutant is also run through `python -m bones.fuzz` for a few trials. That result is reported on its own (`fuzz_detects`) and never
 changes the kill count: it answers a different question (would the proof harness show it?)."""
 from __future__ import annotations
 
 import argparse
+import ast
 import json
 import os
 import platform
@@ -189,7 +190,34 @@ def _commit() -> Dict[str, Any]:
     return {"hash": head if head and len(head) == 40 else "unknown", "dirty": bool(dirty) if dirty is not None else None}
 
 
-def build_report(results: Sequence[Outcome], command: str, commit: Dict[str, Any], now: float) -> Dict[str, Any]:
+def count_other_planted(folder: str) -> Dict[str, Any]:
+    """Planted bugs in the other runners, counted from their source (a `MUTANTS` dict, list or tuple literal), without running or importing them.
+    A runner whose list is not a literal is named in `not_counted`, not guessed."""
+    by_runner: Dict[str, int] = {}
+    not_counted: List[str] = []
+    for name in sorted(os.listdir(folder)):
+        if name == "run_mutants.py" or not (name.startswith("run_") and name.endswith("_mutants.py")):
+            continue                                                  # the headline runner (this file) is reported separately
+        try:
+            with open(os.path.join(folder, name), encoding="utf-8") as handle:
+                tree = ast.parse(handle.read())
+        except (SyntaxError, ValueError, OSError):
+            not_counted.append(name)
+            continue
+        size = None
+        for node in tree.body:
+            target = node.targets[0] if isinstance(node, ast.Assign) and len(node.targets) == 1 else getattr(node, "target", None)
+            if isinstance(node, (ast.Assign, ast.AnnAssign)) and isinstance(target, ast.Name) and target.id == "MUTANTS" and node.value is not None:
+                if isinstance(node.value, ast.Dict):
+                    size = len(node.value.keys)
+                elif isinstance(node.value, (ast.List, ast.Tuple)):
+                    size = len(node.value.elts)
+        if size is None:
+            not_counted.append(name)
+        else:
+            by_runner[name] = size
+    return {"total": sum(by_runner.values()), "by_runner": by_runner, "not_counted": not_counted}
+def build_report(results: Sequence[Outcome], command: str, commit: Dict[str, Any], now: float, other_planted: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     survivors = [{"id": r.mutant.id, "name": r.mutant.name, "status": r.verdict.status, "detail": r.verdict.detail,
                   "treat_as": "a test gap: no test noticed this bug" if r.verdict.status == "survived" else "a test gap until the runner can judge it: the run did not finish cleanly"}
                  for r in results if r.verdict.status != "killed"]
@@ -201,9 +229,10 @@ def build_report(results: Sequence[Outcome], command: str, commit: Dict[str, Any
         "mutants": [{"id": r.mutant.id, "name": r.mutant.name, "file": r.mutant.path, "why": r.mutant.why, "status": r.verdict.status,
                      "killed_by": r.verdict.killed_by, "detail": r.verdict.detail, "tests_run": list(r.mutant.tests), "seconds": r.seconds,
                      "fuzz_detects": r.fuzz_detects} for r in results],
+        "other_planted": other_planted,
         "note": ("The mutants are hand-written and each runs against a subset of the tests (the files listed per mutant), so killed/total "
-                 "says these planted bugs are noticed, not that every bug would be. Other runners in tests/mutation/ cover another 156 bugs "
-                 "area by area. A survivor is a gap in the tests. fuzz_detects is a separate question and never changes the kill count."),
+                 "says these planted bugs are noticed, not that every bug would be. Other runners in tests/mutation/ cover more bugs "
+                 "area by area (see other_planted). A survivor is a gap in the tests. fuzz_detects is a separate question and never changes the kill count."),
     }
 
 
@@ -224,7 +253,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         v = outcome.verdict
         fz = {True: "fuzz sees it", False: "fuzz does NOT", None: "fuzz not run"}[outcome.fuzz_detects]
         print(f"{v.status.upper():9} {m.id}  {m.name}\n          by {v.killed_by or '-'}  [{fz}]  {outcome.seconds}s", flush=True)
-    report = build_report(results, "python tests/mutation/run_mutants.py" + (" " + " ".join(argv) if argv else ""), _commit(), time.time())
+    report = build_report(results, "python tests/mutation/run_mutants.py" + (" " + " ".join(argv) if argv else ""), _commit(), time.time(), other_planted=count_other_planted(os.path.dirname(os.path.abspath(__file__))))
     print(f"\nkilled: {report['killed']} of {report['total']}")
     for s in report["survivors"]:
         print(f"TEST GAP: {s['id']} {s['name']} ({s['status']}: {s['detail']})")

@@ -26,7 +26,7 @@ MUTANTS: dict[str, tuple[str, str, str]] = {
     "S8 destinations are left out of the folders a plan touches": (SUMMARY,
         'return tuple(getattr(action, name) for name in ("src", "dst", "path") if hasattr(action, name))', 'return tuple(getattr(action, name) for name in ("src", "path") if hasattr(action, name))'),
     "S9 the confirmation is not recorded in the journal": (ENGINE, '"confirmed": bool(confirmed),', '"confirmed": False,'),
-    "S10 the preview does not carry the summary": (ENGINE, "                       summary=summarize(plan, self.summary_config))", "                       summary=None)"),
+    "S10 the preview does not carry the summary": (ENGINE, "summary=summarize(plan, self.summary_config), lint=report", "summary=None, lint=report"),
 }
 
 

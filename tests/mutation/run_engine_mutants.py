@@ -1,7 +1,7 @@
 """Planted-bug check for the engine (T6). Each mutant is one exact text replacement applied to a THROWAWAY copy of the
 repository (in /tmp); the repository itself is never touched. For every mutant it reports, separately, whether the unit tests
 kill it and whether the property tests kill it, and for the "no mtime restore" mutant it measures how many random undos still
-restore E3 (the earlier prototype found 10 of 400; here the number is measured, with the seed printed).
+restore E3 (the number is measured here, with the seed printed).
 
     python tests/mutation/run_engine_mutants.py [--seed 20261127] [--trials 400]
 
@@ -39,8 +39,8 @@ MUTANTS: dict[str, tuple[str, str, str]] = {
     "E6 the level is always reported as E3 (claims full restoration without verifying)": (ENGINE,
         "        level = pre.achieved_level(now)\n", "        level = \"E3\"\n"),
     "E7 undo continues past a conflict": (ENGINE,
-        "            if outcome.result == \"conflict\":\n                blocked = True\n                break\n",
-        "            if outcome.result == \"conflict\":\n                blocked = True\n                continue\n"),
+        "            if outcome.result == \"conflict\":\n                return outcomes, True\n",
+        "            if outcome.result == \"conflict\":\n                continue\n"),
     "E8 the vault capacity check is skipped": (ENGINE, "        self.vault.check_capacity(vault_bytes)                      # R12: before anything changes\n", ""),
     "E9 undo of a plan that is not the latest is allowed (R29)": (ENGINE,
         "        if plan_id is not None and plan_id != latest:", "        if False:"),
@@ -71,10 +71,15 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--seed", type=int, default=20261127)
     parser.add_argument("--trials", type=int, default=400)
+    parser.add_argument("--only", help="comma-separated labels' first words, for example E7,E8")
     args = parser.parse_args()
+    only = set(args.only.split(",")) if args.only else None
     unit, props = ["tests/unit/test_engine.py"], ["tests/properties/test_engine_properties.py"]
     by_unit = by_props = by_either = 0
+    problems: list = []
     for label, (path, old, new) in MUTANTS.items():
+        if only and label.split(" ")[0] not in only:
+            continue
         work = "/tmp/bones-engine-mutant"
         shutil.rmtree(work, ignore_errors=True)
         os.makedirs(work)
@@ -82,7 +87,8 @@ def main() -> int:
             shutil.copytree(os.path.join(REPO, folder), os.path.join(work, folder), ignore=shutil.ignore_patterns("__pycache__", "mutation"))
         source = open(os.path.join(work, path), encoding="utf-8").read()
         if source.count(old) < 1:
-            print(f"PATCH NOT APPLIED: {label}")
+            print(f"PATCH NOT APPLIED (stale; the run will fail): {label}")
+            problems.append(label + " (patch not applied)")
             continue
         open(os.path.join(work, path), "w", encoding="utf-8").write(source.replace(old, new))
         u_code, u_reason = run_tests(work, unit, [])
@@ -96,6 +102,8 @@ def main() -> int:
         by_props += p_kill
         by_either += u_kill or p_kill
         status = "KILLED" if (u_kill or p_kill) else ("ERROR?" if (u_code or p_code) else "SURVIVED")
+        if status != "KILLED":
+            problems.append(f"{label} ({status})")
         print(f"{status:8} {label}\n         unit tests: {'killed' if u_kill else ('error' if u_code else 'passed')}"
               f"   property tests: {'killed (run %d of up to 3)' % attempts if p_kill else ('error' if p_code else 'passed (3 runs)')}", flush=True)
         if label == NO_MTIME:
@@ -106,10 +114,12 @@ def main() -> int:
             print("         measured with the mutant (seed %d):" % args.seed)
             for line in measured.stdout.splitlines():
                 print("           " + line)
-    total = len(MUTANTS)
+    total = len([k for k in MUTANTS if not only or k.split(' ')[0] in only])
     print(f"\nkilled by either: {by_either} of {total}; by unit tests: {by_unit}; by property tests: {by_props}")
     shutil.rmtree("/tmp/bones-engine-mutant", ignore_errors=True)
-    return 0
+    for problem in problems:
+        print(f"NOT KILLED: {problem}")
+    return 1 if problems else 0
 
 
 if __name__ == "__main__":

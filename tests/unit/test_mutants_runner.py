@@ -158,3 +158,73 @@ def test_fuzz_detection_is_reported_separately_and_does_not_change_the_kill_coun
     report = runner.build_report(results, command="c", commit={"hash": "b" * 40, "dirty": False}, now=0)
     assert report["killed"] == len(runner.MUTANTS) and report["mutants"][0]["fuzz_detects"] is True
     assert report["mutants"][1]["fuzz_detects"] is None
+# --- the count of the other planted bugs is read from the files, never typed in ----------------------------------------------------
+def write_runner(folder, name, body):
+    (folder / name).write_text(body)
+def test_other_planted_bugs_are_counted_from_the_runner_files(runner, tmp_path):
+    write_runner(tmp_path, "run_a_mutants.py", 'MUTANTS = {"x": 1, "y": 2, "z": 3}\n')
+    write_runner(tmp_path, "run_b_mutants.py", 'MUTANTS: list = [1, 2]\n')
+    write_runner(tmp_path, "run_mutants.py", 'MUTANTS = [1, 2, 3, 4, 5]\n')               # the headline runner is not counted twice
+    write_runner(tmp_path, "notes.py", 'MUTANTS = [1]\n')
+    got = runner.count_other_planted(str(tmp_path))
+    assert got == {"total": 5, "by_runner": {"run_a_mutants.py": 3, "run_b_mutants.py": 2}, "not_counted": []}
+def test_a_runner_whose_list_cannot_be_counted_from_its_source_is_named_not_guessed(runner, tmp_path):
+    write_runner(tmp_path, "run_a_mutants.py", 'MUTANTS = [1, 2]\n')
+    write_runner(tmp_path, "run_b_mutants.py", 'MUTANTS = build()\n')
+    write_runner(tmp_path, "run_c_mutants.py", 'def f():\n    pass\n')
+    write_runner(tmp_path, "run_d_mutants.py", 'def (:\n')
+    got = runner.count_other_planted(str(tmp_path))
+    assert got["total"] == 2 and got["not_counted"] == ["run_b_mutants.py", "run_c_mutants.py", "run_d_mutants.py"]
+def test_the_real_count_matches_what_importing_each_runner_gives(runner):
+    folder = os.path.join(REPO, "tests", "mutation")
+    got = runner.count_other_planted(folder)
+    assert got["not_counted"] == [] and got["total"] == sum(got["by_runner"].values()) and got["total"] > 100
+    for name, n in got["by_runner"].items():
+        spec = importlib.util.spec_from_file_location("probe_" + name[:-3], os.path.join(folder, name))
+        module = importlib.util.module_from_spec(spec)
+        sys.path.insert(0, folder)
+        try:
+            spec.loader.exec_module(module)
+        finally:
+            sys.path.remove(folder)
+        assert len(module.MUTANTS) == n, name
+def test_the_report_carries_the_count_and_the_note_has_no_typed_number(runner):
+    other = {"total": 7, "by_runner": {"run_a_mutants.py": 7}, "not_counted": []}
+    report = runner.build_report(fake_results(runner, ["killed"] * len(runner.MUTANTS)), command="c", commit={"hash": "b" * 40, "dirty": False}, now=0, other_planted=other)
+    assert report["other_planted"] == other
+    assert not any(ch.isdigit() for ch in report["note"])
+def test_no_hard_coded_count_of_other_bugs_remains_in_the_runner_source():
+    text = open(os.path.join(REPO, "tests", "mutation", "run_mutants.py"), encoding="utf-8").read()
+    assert "156" not in text and "Another " not in text
+# --- no planted bug in any runner may be stale ------------------------------------------------------------------------------------
+def other_runner_modules():
+    folder = os.path.join(REPO, "tests", "mutation")
+    sys.path.insert(0, folder)
+    try:
+        for name in sorted(os.listdir(folder)):
+            if name.startswith("run_") and name.endswith("_mutants.py") and name != "run_mutants.py":
+                spec = importlib.util.spec_from_file_location("stale_probe_" + name[:-3], os.path.join(folder, name))
+                module = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(module)
+                yield name, module
+    finally:
+        sys.path.remove(folder)
+def patches_of(module):
+    """(label, path, old, declared_count or None) for every entry shaped (path, old, new, ...)."""
+    table = getattr(module, "MUTANTS", None)
+    items = table.items() if isinstance(table, dict) else enumerate(table or ())
+    for label, value in items:
+        if isinstance(value, tuple) and len(value) >= 3 and all(isinstance(x, str) for x in value[:3]) and value[0].endswith(".py"):
+            count = value[4] if len(value) >= 5 and isinstance(value[4], int) else None
+            yield str(label), value[0], value[1], count
+def test_every_planted_bug_of_every_runner_still_matches_the_source_it_patches():
+    checked, stale = 0, []
+    for name, module in other_runner_modules():
+        for label, path, old, count in patches_of(module):
+            source = open(os.path.join(REPO, path), encoding="utf-8").read()
+            found = source.count(old)
+            checked += 1
+            if (count is None and found < 1) or (count is not None and found != count):
+                stale.append(f"{name}: {label[:70]} ({found} matches, declared {count})")
+    assert checked >= 150, f"only {checked} patches could be read; the runners' shapes changed?"
+    assert not stale, "stale planted bugs:\n" + "\n".join(stale)

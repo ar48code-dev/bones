@@ -178,9 +178,9 @@
   "command": "python -m bones.fuzz --trials 300 --seed 20261127 --out docs/scorecard.json",
   "commit": {
     "dirty": false,
-    "hash": "4363997c9d36ca13619628e1f805b67693de49f8"
+    "hash": "c3dafce47b68b266671aa83b8578ce2f809faf8b"
   },
-  "duration_s": 35.2,
+  "duration_s": 37.6,
   "environment": {
     "machine": "x86_64",
     "platform": "linux",
@@ -193,7 +193,7 @@
   },
   "failures": [],
   "failures_total": 0,
-  "generated_at_utc": "2026-12-03T12:38:37Z",
+  "generated_at_utc": "2026-12-03T16:14:57Z",
   "limits": [
     "This is random testing on small worlds (about 16 entries, depth 3): a clean scorecard is evidence, not a proof.",
     "Crash results are against our disk model, not real hardware: no reordered writes, torn sectors or lost directory entries.",
@@ -204,9 +204,9 @@
     "command": "python tests/mutation/run_mutants.py",
     "commit": {
       "dirty": false,
-      "hash": "4363997c9d36ca13619628e1f805b67693de49f8"
+      "hash": "c3dafce47b68b266671aa83b8578ce2f809faf8b"
     },
-    "generated_at_utc": "2026-12-03T12:38:02Z",
+    "generated_at_utc": "2026-12-03T16:13:24Z",
     "killed": 8,
     "mutants": [
       {
@@ -216,7 +216,7 @@
         "id": "M1",
         "killed_by": "tests/unit/test_engine.py::test_apply_then_undo_restores_the_scope_at_e3[fdwalk]",
         "name": "undo does not restore folder modification times",
-        "seconds": 6.0,
+        "seconds": 12.8,
         "status": "killed",
         "tests_run": [
           "tests/unit/test_engine.py",
@@ -231,7 +231,7 @@
         "id": "M2",
         "killed_by": "tests/unit/test_engine.py::test_inverse_information_is_in_the_journal_before_the_effect",
         "name": "the intent record is written after the effect instead of before the effect",
-        "seconds": 4.5,
+        "seconds": 18.8,
         "status": "killed",
         "tests_run": [
           "tests/unit/test_engine.py",
@@ -247,7 +247,7 @@
         "id": "M3",
         "killed_by": "tests/unit/test_engine.py::test_the_state_directory_must_be_outside_the_scope",
         "name": "the check that the state folder is outside the scope compares text prefixes instead of path components",
-        "seconds": 4.5,
+        "seconds": 45.4,
         "status": "killed",
         "tests_run": [
           "tests/unit/test_engine.py",
@@ -262,7 +262,7 @@
         "id": "M4",
         "killed_by": "tests/unit/test_engine.py::test_an_edit_after_the_plan_is_preserved_and_reported_as_a_conflict",
         "name": "undo does not check whether the file changed since the plan ran (it overwrites the user's edit)",
-        "seconds": 3.5,
+        "seconds": 42.2,
         "status": "killed",
         "tests_run": [
           "tests/unit/test_engine.py",
@@ -278,7 +278,7 @@
         "id": "M5",
         "killed_by": "tests/unit/test_simulate.py::test_rejections_name_their_rule[action1-R3.destination_exists]",
         "name": "the simulator ignores 'the destination already exists' for a move",
-        "seconds": 3.2,
+        "seconds": 33.6,
         "status": "killed",
         "tests_run": [
           "tests/unit/test_simulate.py",
@@ -293,7 +293,7 @@
         "id": "M6",
         "killed_by": "tests/unit/test_journal.py::test_known_answer_the_hash_input_is_what_the_design_says",
         "name": "the journal's record hash leaves out the previous record's hash",
-        "seconds": 2.8,
+        "seconds": 33.8,
         "status": "killed",
         "tests_run": [
           "tests/unit/test_journal.py",
@@ -308,7 +308,7 @@
         "id": "M7",
         "killed_by": "tests/unit/test_atomic_plans.py::test_a_failing_step_rolls_the_earlier_steps_back_to_e3_and_reports_it",
         "name": "an atomic plan does not roll back when a step fails",
-        "seconds": 3.2,
+        "seconds": 33.9,
         "status": "killed",
         "tests_run": [
           "tests/unit/test_atomic_plans.py",
@@ -323,7 +323,7 @@
         "id": "M8",
         "killed_by": "tests/unit/test_engine.py::test_a_second_undo_changes_nothing_and_says_so",
         "name": "a second undo is not a no-op (undone plans are undone again)",
-        "seconds": 3.8,
+        "seconds": 32.4,
         "status": "killed",
         "tests_run": [
           "tests/unit/test_engine.py",

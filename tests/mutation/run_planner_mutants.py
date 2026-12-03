@@ -22,7 +22,7 @@ MUTANTS: dict[str, tuple[str, str, str]] = {
     "G5 the gate edits and returns the planner's own object": (PL, "    plan = json.loads(text)                           # a fresh copy", "    plan = proposal.plan if isinstance(proposal.plan, dict) else json.loads(text)  # a fresh copy"),
     "G6 the gate strips unknown plan fields so the engine never sees them": (PL, "    plan[\"planner\"] = name\n", "    plan = {k: v for k, v in plan.items() if k in (\"actions\", \"intent\", \"planner\", \"plan_id\", \"created_at\")}\n    plan[\"planner\"] = name\n"),
     "G7 an empty or missing goal reaches the planner": (PL, "    if not isinstance(goal, str) or not goal.strip() or len(goal) > MAX_GOAL_LEN:", "    if not isinstance(goal, str):"),
-    "G8 the planner is given a mutable listing": (PL, "proposal = planner.propose(goal, tuple(listing))", "proposal = planner.propose(goal, list(listing))"),
+    "G8 the planner is given a mutable listing": (PL, "proposal = planner.propose(shown_goal, shown, **extra)", "proposal = planner.propose(shown_goal, list(shown), **extra)"),
     "G9 the listing size cap is gone": (PL, "    if len(snapshot) - 1 > limit:", "    if False:"),
     # the organizer
     "O1 hidden files are moved": (PL, "            elif name.startswith(\".\"):", "            elif False:"),

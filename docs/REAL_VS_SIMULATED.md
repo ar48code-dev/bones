@@ -1,20 +1,37 @@
-# What is real and what is simulated (update from real runs before submitting)
-> Nothing in this repo has been built or measured yet. Any numbers that appear below or in `docs/CONTRACT.md` are **earlier prototype results, not evidence for this repo**, until `docs/scorecard.json` (from `make fuzz`, with seed and commit) replaces them. The "Real" column describes what will be real once built, not what exists today.
+# What is real and what is simulated
+
+Status words: **Real** = built here and tested; the test files are named in `docs/CONTRACT.md` and the numbers are in its section 11 (from `docs/scorecard.json` and `docs/mutants.json`, with command, seed and commit). **Simulated** = a stand-in, labelled as such wherever a user sees it. **Not built** = does not exist in this repository yet. Nothing here is "real when built".
 
 | Part | Status | Notes |
 |---|---|---|
-| File actions, journal, vault, undo, crash recovery, conflict handling | Real when built (not built yet) | Earlier prototype results only (not evidence for this repo; its result files are not in the repo). Replace with `docs/scorecard.json` |
-| Dry-run simulator | Real when built (not built yet) | parity to be tested against the real executor; earlier prototype claimed parity, not evidence for this repo |
-| Signed policy and receipts | Real when built (Ed25519; tamper-evident, not tamper-proof) | key stored on the same machine |
-| Journal hash chain | Real when built | Detects modified, reordered, removed and truncated records (head anchor `journal.head`). **Not detected:** someone who rewrites both files and recomputes every hash; one forged record appended while the journal is one record ahead of its anchor. Tamper-evident, not tamper-proof. |
-| Exhaustive crash-point tests (T7b) | Real when built (not built yet) | labelled "against our disk model, not real hardware" |
-| Hosted ORBIT | Real engine on a per-session sandbox folder | never touches host files |
-| Planner: RuleBasedOrganizer | Real, deterministic | no AI model involved |
-| Planner: language model | [fill in: none / which model / optional] | the runtime enforces every rule for any planner |
-| Evil planner | Real fake adversary | a scripted malicious planner used to test the rules |
-| Payment provider: SimulatedProvider | **Simulated** | modeled on authorize/capture/void; windows compressed; no money moves |
-| Payment provider: PayPal sandbox | [fill in: built / not built] | sandbox only, off by default |
-| Voice input | [fill in: built / not built] | |
-| Screen reading | Not built | |
-| Desktop installer | Not built (local web app + hosted sandbox) | |
-| Numbers on the scorecard | Real runs only | with date, seed, commit |
+| Typed actions, closed schema, validator, risk badges | Real | `bones/actions.py`; 5 file actions; permanent delete, shell and network write are not expressible |
+| Scope enforcement | Real | two implementations (`kernel`: openat2 with RESOLVE_BENEATH, `fdwalk`: directory descriptors); Linux only |
+| Dry-run simulator | Real | parity with the real executor is tested (P2) and counted in the scorecard |
+| Journal (JSONL, fsync, hash chain, head anchor), vault, undo, conflict handling, recovery | Real | on a real local disk |
+| Journal hash chain | Real | detects modified, reordered, removed and truncated records. **Not detected:** someone who rewrites both files and recomputes every hash; one forged record appended while the journal is one record ahead of its anchor. Tamper-evident, not tamper-proof |
+| Crash tests (random: P5, `make fuzz`; exhaustive: P15) | Real tests, **simulated disk** | "against our disk model, not real hardware": no reordered writes, torn sectors or lost directory entries. `make test-disk` runs the suite on the real disk; it has not been run yet |
+| Randomized proof harness (`bones.fuzz`) | Real | small random worlds (about 16 entries, depth 3); evidence, not proof |
+| Planted-bug (mutation) runs | Real | hand-written bugs, each run against its own test files; the proof harness sees only some of the eight headline bugs (table in CONTRACT section 11) |
+| Signed policy, receipts | Real | Ed25519 in pure Python (`bones/ed25519.py`, RFC 8032 vectors, cross-checked against the `cryptography` package in tests); keys on the same machine, so tamper-evident, not tamper-proof |
+| Standalone receipt verifier | Real | `scripts/verify_receipt.py`, standard library only; cannot show that the last receipts were cut off unless told how many to expect |
+| Approval tokens | Real | HMAC-SHA256, single use, expiring, bound to the plan hash and the state root; a same-user process that can read memory could read the secret (not claimed to be prevented) |
+| Access rules for the approve route | Real rules, **not yet wired to a web route** | `bones/access.py` (agent credential gets 403, session cookie, CSRF, Origin); the apps wire it in and test the real route |
+| Masking of secrets and personal data; consent for file contents | Real filter | patterns only: names and addresses pass through; hides many long numbers that are not cards. **No language model is connected**, so what is tested is what a planner is shown |
+| Planner: `RuleBasedOrganizer` | Real, deterministic | keyword rules (type or month); no AI model; it refuses what it does not understand |
+| Planner: language model | **Not built** | the runtime enforces every rule for any planner (P14) |
+| Evil planner | Real fake adversary | a scripted malicious planner (66 attacks in `EVIL_CORPUS`) used by tests, the proof harness and the apps' panel |
+| Staged-commit state machine (`bones/commit.py`) | Real | stage, commit, cancel window, void, refund; tested with a **test double** provider |
+| Payment provider: SimulatedProvider (Second Chance) | **Not built yet; will be Simulated** | modeled on authorize, capture, void; windows compressed; no money moves |
+| Payment provider: PayPal sandbox | **Not built** | sandbox only, off by default, would read credentials from environment variables |
+| MCP server `bones-verifier` | Real | five read-only tools; no approval, apply or undo tool; Kiro loading it in the IDE has not been checked yet |
+| Kiro hooks | Real files and scripts | hooks 3 and 4 seen firing in the IDE; hooks 1, 2, 5, 6 not yet seen (`docs/KIRO_HOOKS.md`) |
+| Project page `docs/site/` | Real page, **simulated demos** | three clearly labelled simulations in the browser; it reads `scorecard.json` and `mutants.json` |
+| ORBIT app | **Not built yet** | |
+| Hosted ORBIT | **Not built yet; will be** the real engine on a per-session sandbox folder | never touches host files |
+| Voice input, screen reading | Not built | not planned |
+| Desktop installer | Not built | web app and a hosted sandbox only |
+| Numbers in docs and UI | Real runs only | each with its command, seed and commit |
+
+## Disclosures
+- **Earlier prototype.** A prototype written outside Kiro lives in `_reference/` (git-ignored, not shipped). It was used as design reference only; no code was copied from it, and none of its numbers appear in this repository's documents.
+- **First drafts of the specs, steering and hook scripts** in `.kiro/` were written with an AI assistant outside Kiro before this build. What Kiro changed in them is recorded in `docs/BUILD_LOG.md` (for example the hook matchers, the invalid `askAgent` action type and the stale property baseline fixed in T17).
