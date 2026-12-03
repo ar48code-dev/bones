@@ -18,10 +18,16 @@ inclusion: always
 ## Each task
 1. Failing test first.
 2. Implementation.
-3. `make test-all` (Python 3.10 and 3.11).
+3. `make test-fast` (about a minute: temp files in RAM, fast Hypothesis profile, without the exhaustive crash sweep).
 4. Mutation check where the spec asks for one.
 5. A `docs/BUILD_LOG.md` row.
 6. Commit.
+
+## Each batch (a prompt's worth of tasks) and at the end
+`make test-all`: the whole suite on Python 3.10 and 3.11 in parallel, temp files in RAM (a few minutes). The final gate before submission is
+`make test-disk`: the same on the real disk. The owner changed this policy on request (full suite per task took hours; temp files in RAM
+measured 139 s against 8 s on the fsync-heavy tests). The gate itself is unchanged: nothing is reported as passing without a full run, and a
+failure found at the batch gate is traced back to the task that caused it. BUILD_LOG rows say which gate their numbers come from.
 Do the edit and the commit in separate steps, and verify with `ls` or `git status` that every write persisted before moving on.
 
 ## Report format

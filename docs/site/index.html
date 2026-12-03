@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BONES: the right undo for every action an AI takes</title>
+<meta name="description" content="BONES gives every AI action the control that matches how undoable it is: a verified journal undo, a staged commit with a cancel window, or no way to express it at all.">
+<meta name="color-scheme" content="dark">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="nav">
+  <div class="wrap nav-in">
+    <a class="mark" href="#top" aria-label="BONES, back to the top"><span class="mark-glyph" aria-hidden="true"></span>BONES</a>
+    <nav aria-label="Sections">
+      <a href="#controls">Controls</a>
+      <a href="#try">Try it</a>
+      <a href="#proof">Proof</a>
+      <a href="#limits">Limits</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+
+<section class="hero wrap" id="top">
+  <p class="eyebrow reveal">Skeleton Crew &middot; a reusable runtime and two apps</p>
+  <h1 class="reveal">The <em>right</em> undo<br>for every action<br>an AI takes.</h1>
+  <p class="lede reveal">Moving a file can be undone exactly. A payment cannot, once it is captured. Deleting for good should not be possible at all.
+    BONES gives each action the control that fits, and shows its work.</p>
+  <div class="hero-actions reveal">
+    <a class="btn btn-primary" href="#try">Try the three controls</a>
+    <a class="btn" href="#proof">See the numbers</a>
+  </div>
+
+  <figure class="spine reveal" aria-labelledby="spine-cap">
+    <div class="spine-head">
+      <span class="tag">The journal is a spine</span>
+      <span class="spine-hint">Click any vertebra to edit that record.</span>
+    </div>
+    <ol class="vertebrae" id="spine" aria-label="Ten journal records, each carrying the hash of the one before"></ol>
+    <p class="spine-status" id="spine-status" role="status" aria-live="polite"></p>
+    <figcaption id="spine-cap">Every record carries the hash of the previous one, so changing one breaks everything after it. This is an illustration of the idea with example records; the real journal format is in <code>design.md</code>.</figcaption>
+    <button class="btn btn-small" id="spine-reset" type="button" hidden>Put it back</button>
+  </figure>
+</section>
+
+<section class="section wrap" id="controls">
+  <p class="eyebrow">01 &mdash; How it decides</p>
+  <h2 class="reveal">Two questions, asked of every action.</h2>
+  <p class="sub reveal"><strong>Control</strong> decides what the runtime does. <strong>Risk badge</strong> decides what the person sees. They are separate on purpose: a pending payment can still be cancelled, a captured one cannot.</p>
+
+  <div class="controls">
+    <article class="control c-journal reveal">
+      <header><span class="chip">JOURNAL_UNDO</span><span class="badge ok">FULLY REVERSIBLE</span></header>
+      <h3>Write it down first.<br>Then do it.</h3>
+      <p>Move, create, trash, copy, chmod. The reverse is saved before the change, undo walks back last to first, and then the whole folder is read again to prove it matches.</p>
+      <p class="fine">If you edited a file in the meantime, undo stops and keeps your edit.</p>
+    </article>
+    <article class="control c-staged reveal">
+      <header><span class="chip">STAGED_COMMIT</span><span class="badge warn">PARTIALLY, THEN NO UNDO</span></header>
+      <h3>Stage it.<br>Leave a window.</h3>
+      <p>Authorize now, capture later. Inside the window it can be cancelled. After the window it is captured exactly once, and only a refund can compensate, which is a new step and never called an undo.</p>
+      <p class="fine">Over-capture is refused before it reaches the provider.</p>
+    </article>
+    <article class="control c-gate reveal">
+      <header><span class="chip">HARD_GATE</span><span class="badge stop">NOT EXPRESSIBLE</span></header>
+      <h3>Not blocked.<br>Not in the language.</h3>
+      <p>Shell commands, permanent deletion and unknown network writes have no word in the plan format. A plan that tries one is refused whole, naming the rule, and nothing changes.</p>
+      <p class="fine">An unknown action is refused too. The list of allowed actions is closed.</p>
+    </article>
+  </div>
+</section>
+
+<section class="section wrap" id="try">
+  <p class="eyebrow">02 &mdash; Try it</p>
+  <h2 class="reveal">Three small demos, running in your browser.</h2>
+  <p class="sub reveal">These are simulations of the behaviour so you can feel it. The real engine, with real folders and real journals, runs inside the apps and the tests.</p>
+
+  <div class="demo reveal" id="demo-undo">
+    <div class="demo-head">
+      <div><span class="tag">JOURNAL_UNDO</span><h3>Organize a folder, then rewind it</h3></div>
+      <div class="demo-tools">
+        <button class="btn btn-small btn-primary" id="u-run" type="button">Run the plan</button>
+        <button class="btn btn-small" id="u-undo" type="button">Undo</button>
+      </div>
+    </div>
+    <div class="board" id="board" aria-label="A folder with ten items being sorted into three new folders"></div>
+    <div class="scrub">
+      <label for="u-range">Step</label>
+      <input id="u-range" type="range" min="0" max="11" value="0" step="1" aria-describedby="u-step">
+      <output id="u-count" for="u-range">0 / 11</output>
+    </div>
+    <p class="step-line" id="u-step" aria-live="polite">Before the plan.</p>
+    <p class="root-line"><span>State root</span><code id="u-root">computing</code><span id="u-verdict" class="verdict"></span></p>
+  </div>
+
+  <div class="demo reveal" id="demo-pay">
+    <div class="demo-head">
+      <div><span class="tag amber">STAGED_COMMIT &middot; simulated provider</span><h3>Pay with a cancel window</h3></div>
+      <div class="demo-tools">
+        <button class="btn btn-small btn-primary" id="p-stage" type="button">Stage a payment</button>
+        <button class="btn btn-small" id="p-cancel" type="button" disabled>Cancel</button>
+        <button class="btn btn-small" id="p-refund" type="button" disabled>Refund</button>
+      </div>
+    </div>
+    <div class="pay">
+      <div class="ring-wrap">
+        <svg class="ring" viewBox="0 0 140 140" aria-hidden="true">
+          <circle class="ring-track" cx="70" cy="70" r="58"/>
+          <circle class="ring-arc" id="ring-arc" cx="70" cy="70" r="58"/>
+        </svg>
+        <div class="ring-text"><span id="ring-sec">10.0</span><small>seconds left</small></div>
+      </div>
+      <div class="pay-side">
+        <p class="pay-line"><span>To</span><b>alice</b><span>Amount</span><b>50.00 (simulated)</b></p>
+        <p class="pay-state"><span id="p-state" class="state idle">IDLE</span><span id="p-badge" class="badge"></span></p>
+        <ol class="log" id="p-log" aria-live="polite"></ol>
+        <p class="fine">The window is shortened to ten seconds for the demo. No money exists here.</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="demo reveal" id="demo-attack">
+    <div class="demo-head">
+      <div><span class="tag red">HARD_GATE and the scope rules</span><h3>Try to break the plan format</h3></div>
+    </div>
+    <div class="attack">
+      <ul class="attack-list" id="atk-list" aria-label="Plans to submit"></ul>
+      <div class="term" aria-live="polite">
+        <div class="term-bar"><i></i><i></i><i></i><span>plan.json</span></div>
+        <pre id="atk-plan" class="term-plan">Pick a plan on the left.</pre>
+        <p id="atk-verdict" class="term-verdict"></p>
+        <p id="atk-note" class="term-note"></p>
+      </div>
+    </div>
+    <p class="fine">These plans come from the project's evil-planner corpus and the rules are the ones the engine reports. Here the verdict is replayed; in the repository the engine produces it (<code>tests/properties/test_p14_evil_planner.py</code>).</p>
+  </div>
+</section>
+
+<section class="section wrap" id="proof">
+  <p class="eyebrow">03 &mdash; Proof</p>
+  <h2 class="reveal">Numbers from a run, with the command beside them.</h2>
+  <p class="sub reveal">Everything below is read from <code>scorecard.json</code> and <code>mutants.json</code> when this page loads. Nothing is typed in by hand.</p>
+
+  <div id="proof-body" class="proof-body">
+    <p class="loading">Reading the scorecard.</p>
+  </div>
+</section>
+
+<section class="section wrap" id="limits">
+  <p class="eyebrow">04 &mdash; Limits</p>
+  <h2 class="reveal">What this does not claim.</h2>
+  <ul class="limits reveal">
+    <li><b>Linux only.</b> The guarantees depend on directory descriptors, <code>openat2</code> and <code>renameat2</code>. The program refuses to start elsewhere.</li>
+    <li><b>Tamper-evident, not tamper-proof.</b> The journal, the signed policy and the receipts show edits. Someone who controls the machine and the keys can still rewrite them.</li>
+    <li><b>Crash results are against our disk model, not real hardware.</b> The model does not cover reordered writes, torn sectors or lost directory entries.</li>
+    <li><b>Payments are simulated.</b> There is no real money anywhere. A captured payment can be refunded, and a refund is never called an undo.</li>
+    <li><b>The organizer matches words.</b> It is not language understanding. It sorts the top level of a folder by type or by month, and says so when it cannot do what you asked.</li>
+    <li><b>Random testing is evidence, not proof.</b> A clean scorecard says what was tried and found nothing.</li>
+  </ul>
+</section>
+
+</main>
+
+<footer class="foot">
+  <div class="wrap foot-in">
+    <span>BONES &middot; built with Kiro for the Skeleton Crew category</span>
+    <span class="fine">An earlier prototype is kept in the repository as design reference only; none of its code is used.</span>
+  </div>
+</footer>
+
+<script src="app.js"></script>
+</body>
+</html>
