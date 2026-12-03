@@ -7,7 +7,7 @@ errors.py      Rejected(rule), Conflict, Crash, PolicyInvalid           (all)
 scope.py       Scope(root, mode): fdwalk baseline + openat2 kernel mode (R2, R22)
 platform.py    startup probe: Linux/arch check, openat2, renameat2      (R22)
 fsstate.py     snapshots at E1/E2/E3, tree signatures                   (R3, R7)
-manifest.py    canonical manifest + single SHA-256 state root (P1)      (R23)
+manifest.py    canonical manifest + single SHA-256 state root (P1)      (R23; length-prefixed fields, see below)
 simulate.py    dry-run simulator on snapshots (umask injectable)        (R3)
 journal.py     JSONL write-ahead journal, fsync, hash chain, verify     (R5, R13)
 vault.py       our own trash: content kept by id, capacity, retention   (R12)
@@ -99,6 +99,25 @@ Each item: `ts_ns, source, id, state, title, detail, control, risk_badge, action
 - **control**: JOURNAL_UNDO for plans, STAGED_COMMIT for staged commits, HARD_GATE for a refusal by `R10.hard_gate`.
 - Titles and messages are DATA from planners and users, cut to 200 and 500 characters; a front end must escape them (never insert them as HTML).
 Limit: the timeline shows what the journal and the staged commits record. It does not know about a staged commit the caller never passed to it.
+
+## State root and manifest (T20; R23)
+`bones/manifest.py`. A manifest lists every entry of the scope sorted by raw path bytes: path, kind, size, permission bits, modification time in
+nanoseconds, and the symlink text or the content hash. The state root is one SHA-256 over it (no Merkle tree). **This replaces the earlier sketch
+("fields separated by \0, one line per entry")**: a path or link text can contain a newline, a colon or digits, so a separator-based encoding lets two
+different trees produce the same bytes. Fields are LENGTH-PREFIXED (`<byte length>:<bytes>`), and a mutation check showed why: with a colon separator
+the entries (`a:file`, `x`) and (`a`, `file:x`) get the same root and the first version of the tests did not notice (see the BUILD_LOG row for T20).
+- Directories and symlinks carry no size: a directory's `st_size` depends on its history (it stays large after entries are removed), which would make a
+  folder restored by undo look different. Files carry their size.
+- The mode (`deep` or `stat`) is part of the hashed bytes, so a `stat` root never equals a `deep` root.
+- `deep` hashes every file and is the default for the hosted sandbox, the fuzz harness and the tests. `stat` describes everything from `stat()` and hashes
+  only the objects a plan touches (and everything beneath a touched folder), cached by (device, inode, size, mtime_ns).
+- **The `stat` limit, stated next to the numbers:** an untouched file edited with the same size and the same modification time is not detected in `stat`
+  mode; neither is a touched file served from the cache whose size and time did not change. `deep` is the mode to trust.
+- Caps: 100,000 entries (the root counts) and 512 MiB hashed per plan; above a cap the plan is rejected with `R23.too_many_entries` or
+  `R23.too_many_bytes`. The byte cap is checked from `stat` sizes BEFORE any file is read.
+- Entries are read through the scope's directory descriptor and symlinks are never followed. `fsstate.take` is an independent traversal and serves as the
+  test oracle for `deep`.
+- Not wired in yet: the approval token (T22) will bind to the state root; nothing in the engine calls `build_manifest` today.
 
 ## Ed25519 (T11a; R17)
 `bones/ed25519.py` follows RFC 8032 section 5.1 on the curve -x^2 + y^2 = 1 + d x^2 y^2 over GF(2^255 - 19), points in extended coordinates,
