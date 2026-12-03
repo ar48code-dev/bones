@@ -135,6 +135,18 @@ the engine behaves exactly as before.
   `R26.confirmation_required` until `confirmed=True`. The gate runs before the plan id, the pre-plan snapshot and the first journal record, so a refused
   plan leaves no trace. Undo is never linted. R11's big-plan confirmation and R26's share the single `confirmed` flag: one yes covers every warning the person was shown.
 
+## Randomized proof harness (T15)
+`bones/fuzz.py`, `python -m bones.fuzz --trials N --seed S --out FILE`. Six checks, each in every scope mode the machine supports: `clean` (apply, simulator
+parity at E2, undo to E3), `crash` (a modelled crash before a random disk operation plus unsynced-byte damage, recovery, undo; AGAINST OUR DISK MODEL,
+NOT REAL HARDWARE), `conflict` (a user edit must block undo and survive), `escape` (the evil corpus on the hostile tree, and random hostile plans through
+links that lead outside; nothing outside may change), `tamper` (one edit, deletion, swap, truncation or duplication in a copy of the journal must be
+detected) and `commit` (random staged-commit sequences keep their invariants, with a test double provider). A world is derived only from
+`seed:kind:index`, so a failure replays alone (`--replay SEED:KIND:MODE:INDEX`). Failure text masks wall-clock numbers. The scorecard records the command,
+seed, commit (and whether the tree was dirty), counts per check and mode, the levels reached after undo, the limits, and the mutation result when
+`mutants.json` sits beside it. Exit code 1 if anything failed. Not covered, and said so in the scorecard: concurrent writers, very large trees, special
+files, ACLs, ownership and failures injected into single effects. A clean scorecard is evidence, not a proof; the harness is also checked by planting
+bugs in the runtime and in the harness itself (a harness that cannot fail proves nothing).
+
 ## Ed25519 (T11a; R17)
 `bones/ed25519.py` follows RFC 8032 section 5.1 on the curve -x^2 + y^2 = 1 + d x^2 y^2 over GF(2^255 - 19), points in extended coordinates,
 addition law for a = -1. It is NOT constant-time (Python integers). Checked against RFC 8032 section 7.1 TEST 1, 2 and 3 for public key,

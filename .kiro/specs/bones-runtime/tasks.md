@@ -16,7 +16,7 @@ Environment note: Hypothesis, jsonschema, FastAPI etc. must be installable (`pip
 - [x] T8 [P0] Atomic plans. Property P4. (R4)
 - [x] T9 [P0] `summary.py`: grouped summaries and confirmation thresholds. (R11)
 - [x] T12 [P0] `planners.py`: Planner interface, RuleBasedOrganizer (by type and date), EvilPlanner with an evil corpus (hostile names, lookalikes, path tricks, oversized plans). Property P14. (R18)
-- [ ] T15 [P0] `fuzz.py` CLI: `python -m bones.fuzz --trials N --seed S --out FILE` (the Makefile passes both `--seed` and `--out`; the seed, command and commit are written into the scorecard) -> JSON scorecard (E1/E2/E3 counts, recovery, conflicts, escapes in both scope modes, parity, crash-model results, commit invariants once T10 exists). Numbers must come from the run. (proof)
+- [x] T15 [P0] `fuzz.py` CLI: `python -m bones.fuzz --trials N --seed S --out FILE` (the Makefile passes both `--seed` and `--out`; the seed, command and commit are written into the scorecard) -> JSON scorecard (E1/E2/E3 counts, recovery, conflicts, escapes in both scope modes, parity, crash-model results, commit invariants once T10 exists). Numbers must come from the run. (proof)
 - [ ] T19 [P0] Mutation testing: `tests/mutation/` with 5-8 planted bugs and `make mutants`; killed/total goes into the scorecard; every survivor is reported as a test gap. (R25)
 - [ ] T18 [P0] Update `docs/CONTRACT.md`, `docs/REAL_VS_SIMULATED.md` and `docs/BUILD_LOG.md` from real results; replace every "earlier prototype" number with a number from a run in this repo, or remove it. (honesty)
 
