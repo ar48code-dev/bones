@@ -16,6 +16,11 @@ AP, EN = "bones/approval.py", "bones/engine.py"
 AT = ["tests/unit/test_approval.py", "tests/properties/test_p16_token_accepted_once_for_its_plan.py"]
 RC, VR = "bones/receipts.py", "scripts/verify_receipt.py"
 RT = ["tests/unit/test_receipts.py"]
+AC = "bones/access.py"
+AX = ["tests/unit/test_access.py"]
+VT, MS = "bones/verifier_tools.py", "mcp/bones_mcp.py"
+VX = ["tests/unit/test_verifier_tools.py"]
+MX = ["tests/unit/test_mcp_server.py"]
 # (file, old, new, tests, declared count)
 MUTANTS: dict[str, tuple] = {
     "A1 approval: the MAC is not compared (any well-formed token passes)": (AP, "or not hmac.compare_digest(mac, self._mac(payload)):", "or False:", AT, 1),
@@ -42,6 +47,29 @@ MUTANTS: dict[str, tuple] = {
     "R10 writer: the signature has no domain tag": (RC, "    return SIG_DOMAIN + str(receipt[\"hash\"]).encode(\"ascii\")", "    return str(receipt[\"hash\"]).encode(\"ascii\")", RT, 1),
     "R11 engine: an aborted plan gets no receipt": (EN, "        self._write_receipt(plan_dict, result, started, root_before)", "        if result.status == \"applied\":\n            self._write_receipt(plan_dict, result, started, root_before)", RT, 1),
     "R12 engine: the receipt stores the approval token instead of the hash of the nonce": (EN, "\"approval_nonce_sha256\": approval.data[\"nonce_sha256\"] if approval else None", "\"approval_nonce_sha256\": approval.data[\"plan_hash\"] if approval else None", RT, 1),
+    "K1 access: the agent credential may approve": (AC, '        if route == "approve":\n            return Decision(403, "agent", "agent_credential_cannot_approve")\n', "", AX, 1),
+    "K2 access: a bearer token that is only a prefix of the agent token passes": (AC, "not _same(token, self._agent)", "not self._agent.startswith(token)", AX, 1),
+    "K3 access: the Origin check is a prefix match": (AC, "origin not in self._origins", "not any(origin.startswith(o) for o in self._origins)", AX, 1),
+    "K4 access: the CSRF header is not compared": (AC, 'not _same(h.get(CSRF_HEADER.lower()), session.csrf_token)', "False", AX, 1),
+    "K5 access: a missing Origin is allowed": (AC, "(not isinstance(origin, str) or origin not in self._origins)", "(isinstance(origin, str) and origin not in self._origins)", AX, 1),
+    "K6 access: sessions never expire": (AC, "if now >= s.expires_ns]", "if False]", AX, 1),
+    "K7 access: the session cap is not enforced": (AC, "        while len(self._sessions) >= self._max:\n", "        while False:\n", AX, 1),
+    "K8 access: a human may approve with a GET": (AC, '            if method != "POST":\n                return Decision(405, "none", "method")', "            pass", AX, 1),
+    "K9 access: the session cookie is not HttpOnly": (AC, '"Path=/", "HttpOnly", "SameSite=Strict"', '"Path=/", "SameSite=Strict"', AX, 1),
+    "K10 access: a bad Authorization header is ignored and the human path runs": (AC, 'if "authorization" in h:', 'if "authorization" in h and _same(str(h["authorization"])[7:], self._agent):', AX, 1),
+    "V1 tools: the state-root check is a string prefix (a sibling named state-evil passes)": (VT, 'return path == root or path.startswith(root + os.sep)', "return path.startswith(root)", VX, 1),
+    "V2 tools: the state-root check is skipped": (VT, "        if not _inside(root, target):\n", "        if False:\n", VX, 1),
+    "V3 tools: the fuzz trial cap is gone": (VT, "trials = _int(trials, 1, MAX_FUZZ_TRIALS, \"trials\")", "trials = _int(trials, 1, 10**9, \"trials\")", VX, 1),
+    "V4 tools: a skipped test counts as passing": (VT, 'total = {k: sum(counts[f][k] for f in ran) for k in ("passed", "failed", "skipped")}', 'total = {k: sum(counts[f][k] + (counts[f]["skipped"] if k == "passed" else 0) for f in ran) for k in ("passed", "failed", "skipped")}', VX, 1),
+    "V5 tools: a failing test file does not make the requirement fail": (VT, 'status = "failing" if total["failed"] else', 'status = "failing" if False else', VX, 1),
+    "V6 tools: simulate reports the state before the plan, not after": (VT, "after: Snapshot = sim.final", "after: Snapshot = before", VX, 1),
+    "V7 tools: R numbers are read from comments and code, not only the docstring": (VT, 'doc = ast.get_docstring(ast.parse(handle.read())) or ""', 'doc = handle.read()', VX, 1),
+    "V8 tools: a root that is not a folder is accepted": (VT, '        raise ToolError("bad_config", f"{name} is not a folder")', "        pass", VX, 1),
+    "V9 tools: verify_journal says ok whatever the journal": (VT, '"ok": result.ok,', '"ok": True,', VX, 1),
+    "V10 tools: the simulation rejection is reported as ok": (VT, '        return {"ok": False, "rule": step.rule or "R3.rejected"', '        return {"ok": True, "rule": step.rule or "R3.rejected"', VX, 1),
+    "S1 server: the tools are not marked read-only": (MS, "READ_ONLY = ToolAnnotations(readOnlyHint=True,", "READ_ONLY = ToolAnnotations(readOnlyHint=False,", MX, 1),
+    "S2 server: a request error is raised instead of returned with its reason": (MS, "    except vt.ToolError as exc:\n        return {\"ok\": False, \"error\": exc.code, \"message\": exc.message}", "    except vt.ToolError as exc:\n        raise", MX, 1),
+    "S3 server: a bad start folder gives a traceback and exit code 1": (MS, "        return 2\n", "        raise\n", MX, 1),
 }
 
 

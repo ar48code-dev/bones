@@ -29,7 +29,7 @@ Environment note: Hypothesis, jsonschema, FastAPI etc. must be installable (`pip
 - [x] T21 [P1] `linter.py`: rules L1 blast radius, L2 never-touch globs, L3 must-exist paths. (R26)
 - [x] T22 [P1] `approval.py`: plan hash, HMAC single-use expiring tokens, state-root check, nonce recorded in the journal. Property P16. (R27)
 - [x] T23 [P1] `receipts.py` with hash chain; the receipt also stores the journal head hash and entry count (a second anchor that lives with the receipt, beyond the T4 `journal.head`); Ed25519 signature (after T11a); `scripts/verify_receipt.py` standalone and tested against the same vectors. (R28)
-- [ ] T16 [P1] `mcp/bones_mcp.py` as a separate process with an agent credential: tools `validate_plan`, `simulate_plan`, `verify_journal`, `run_fuzz`, `contract_status` (which of R1-R29 have passing tests). Tests: no approval tool in the tool list; the agent credential gets 403 on the approve route; Origin and CSRF checks on the human listener. (R27)
+- [x] T16 [P1] `mcp/bones_mcp.py` as a separate process with an agent credential: tools `validate_plan`, `simulate_plan`, `verify_journal`, `run_fuzz`, `contract_status` (which of R1-R29 have passing tests). Tests: no approval tool in the tool list; the agent credential gets 403 on the approve route; Origin and CSRF checks on the human listener. (R27)
 
 ## P2
 - [ ] T13 [P2] `masking.py`. Property P13. (R19)

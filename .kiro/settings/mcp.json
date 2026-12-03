@@ -1,0 +1,22 @@
+{
+  "mcpServers": {
+    "bones-verifier": {
+      "command": ".venv/bin/python",
+      "args": [
+        "mcp/bones_mcp.py"
+      ],
+      "disabled": false,
+      "autoApprove": [
+        "validate_plan",
+        "simulate_plan",
+        "verify_journal",
+        "contract_status"
+      ],
+      "env": {
+        "BONES_MCP_SCOPE": "docs/site",
+        "BONES_MCP_STATE": "",
+        "BONES_MCP_REPO": "."
+      }
+    }
+  }
+}

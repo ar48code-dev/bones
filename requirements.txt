@@ -5,5 +5,6 @@ httpx>=0.27
 pytest>=8
 hypothesis>=6
 jsonschema>=4
-# optional, for the MCP server in mcp/ (check the current package name and API in Kiro's MCP docs):
-# mcp
+# the MCP server in mcp/ and its tests (the tests start it as a separate process and talk to it over stdio):
+mcp>=2.3,<3
+cryptography>=42   # only to cross-check bones/ed25519.py and scripts/verify_receipt.py in tests; the runtime does not import it
