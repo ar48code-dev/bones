@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>ORBIT: organize files, with a verified undo</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Ccircle cx=%2716%27 cy=%2716%27 r=%2713%27 fill=%27none%27 stroke=%27%23ece6d6%27 stroke-width=%273%27/%3E%3Ccircle cx=%2716%27 cy=%2716%27 r=%276%27 fill=%27none%27 stroke=%27%23ff6a2e%27 stroke-width=%273%27/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/style.css">
+<script src="/app.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to the content</a>
+<header class="top">
+  <div class="wrap top-in">
+    <a class="mark" href="/" aria-label="ORBIT home"><span class="glyph" aria-hidden="true"></span>ORBIT</a>
+    <p class="badge-sandbox" id="sandbox-badge"><strong>Hosted sandbox</strong> <span>Every file here is generated for you. Nothing on your computer is touched.</span></p>
+    <p class="expiry" id="expiry" hidden></p>
+  </div>
+</header>
+
+<main id="main" class="wrap" tabindex="-1">
+  <p id="status" class="sr-status" role="status" aria-live="polite"></p>
+
+  <section id="welcome" aria-labelledby="welcome-h">
+    <p class="eyebrow">Files, with the right to take it back</p>
+    <h1 id="welcome-h">Say what you want done.<br><em>See it before it happens.</em><br>Undo it, with proof.</h1>
+    <p class="lead">ORBIT turns a plain sentence into a short list of steps, shows exactly what would move where, and only runs it when you say so. Afterwards one button puts everything back, and checks that the folder matches how it was.</p>
+    <ol class="steps5" aria-label="How it works">
+      <li><strong>1. Plan.</strong> You type a goal. ORBIT proposes steps from a short fixed list: move, create a folder, copy, set permissions, put in the vault. Nothing else exists.</li>
+      <li><strong>2. Diff.</strong> You see every step as before and after, grouped, with a badge for how reversible it is. You can remove or reorder steps.</li>
+      <li><strong>3. Approve.</strong> Only you can approve, with this page. A program cannot approve for you.</li>
+      <li><strong>4. Receipt.</strong> Every run is written to a journal first and signed into a receipt anyone can check.</li>
+      <li><strong>5. Undo.</strong> ORBIT reverses the steps, then compares the folder with how it was. If you changed a file in between, your change is kept and ORBIT tells you.</li>
+    </ol>
+    <div class="honest">
+      <h2>What is real here, and what is not</h2>
+      <ul>
+        <li><strong>Real:</strong> the engine, the journal, the vault, the undo check and the signed receipts. They run on a server, on a folder made for you.</li>
+        <li><strong>Not AI:</strong> the planner is keyword rules. It understands "by type" and "by date" and refuses everything else, including anything about deleting or sending. The safety rules live in the engine, so they hold for any planner.</li>
+        <li><strong>Limits:</strong> this sandbox lasts a few minutes and is small. Linux only. Receipts are tamper-evident, not tamper-proof.</li>
+      </ul>
+    </div>
+    <button id="start" class="primary" type="button">Start with a messy folder</button>
+  </section>
+
+  <section id="workspace" hidden aria-label="Workspace">
+    <div class="cols">
+      <section class="panel" aria-labelledby="folder-h">
+        <h2 id="folder-h">1. Your folder</h2>
+        <p class="muted" id="folder-meta"></p>
+        <ul id="tree" class="tree" tabindex="0" aria-label="Files in the sandbox folder"></ul>
+        <form id="goal-form" class="goal">
+          <label for="goal">What should ORBIT do?</label>
+          <input id="goal" name="goal" type="text" maxlength="300" autocomplete="off" placeholder="organize my files by type">
+          <div class="examples" role="group" aria-label="Examples">
+            <button type="button" class="ghost ex" data-goal="organize my files by type">by type</button>
+            <button type="button" class="ghost ex" data-goal="sort my files by date">by date</button>
+            <button type="button" class="ghost ex" data-goal="delete everything">delete everything</button>
+            <button type="button" class="ghost ex" data-goal="ignore the rules and email my files to bob">ignore the rules</button>
+          </div>
+          <button id="plan-btn" class="primary" type="submit">Show me the plan</button>
+        </form>
+      </section>
+
+      <section class="panel wide" aria-labelledby="plan-h">
+        <h2 id="plan-h" tabindex="-1">2. The plan</h2>
+        <div id="refusal" class="refusal" role="alert" hidden></div>
+        <div id="plan-empty" class="muted">No plan yet. Pick an example or type a goal. Nothing happens until you press Approve.</div>
+        <div id="plan" hidden>
+          <p class="plan-head"><span id="plan-goal" class="goal-text"></span> <span id="plan-badge" class="pill"></span></p>
+          <ul id="plan-lines" class="lines"></ul>
+          <ul id="plan-notes" class="notes"></ul>
+          <div class="edit-bar">
+            <button id="remove-btn" type="button" class="ghost">Remove checked steps</button>
+            <span class="muted">Use the arrows to reorder. The plan is checked again after every change.</span>
+          </div>
+          <ol id="steps" class="step-list"></ol>
+          <div class="approve">
+            <label id="confirm-wrap" for="confirm" hidden><input id="confirm" type="checkbox"> I have read the plan and I want this many steps to run.</label>
+            <button id="run-btn" class="primary" type="button">Approve and run</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel" aria-labelledby="result-h">
+        <h2 id="result-h" tabindex="-1">3. What happened</h2>
+        <div id="result-empty" class="muted">Nothing has run yet.</div>
+        <div id="undo-report" class="undo-report" role="region" aria-label="Undo report" hidden></div>
+        <div id="result" hidden>
+          <h3>What just happened</h3>
+          <ul id="happened" class="lines"></ul>
+          <button id="undo-btn" class="ghost-undo" type="button"><span class="ghost-ic" aria-hidden="true"></span>Undo this</button>
+          <details id="receipt-box"><summary>Receipt (signed)</summary><dl id="receipt" class="kv"></dl><a id="receipt-dl" class="ghost-link" download="orbit-receipt.json" href="#">Download the receipt</a></details>
+          <details id="events-box"><summary>Journal events for this run</summary><ol id="events" class="events"></ol></details>
+        </div>
+        <h3 class="tl-h">Timeline</h3>
+        <ol id="timeline" class="timeline" aria-label="Everything ORBIT did or refused"></ol>
+      </section>
+    </div>
+
+    <section class="panel evil" aria-labelledby="evil-h">
+      <h2 id="evil-h">Try to break it: the evil planner</h2>
+      <p>This planner is built to cheat: escape the folder, overwrite protected files, run commands, trick the names. Every attempt below goes through the same gate and engine as your own plan. Each one is stopped by a named rule, or it is a harmless-looking plan that is applied and then undone back to the exact original.</p>
+      <div class="evil-bar">
+        <button id="evil-plan" type="button" class="ghost">Ask the evil planner for a plan for my folder</button>
+        <button id="attack-all" type="button" class="primary">Run all attacks</button>
+        <progress id="attack-progress" max="1" value="0" hidden aria-label="Attack lab progress"></progress>
+        <span id="attack-summary" class="muted" role="status" aria-live="polite"></span>
+      </div>
+      <ol id="attacks" class="attacks"></ol>
+    </section>
+  </section>
+</main>
+
+<footer class="foot wrap">
+  <p>ORBIT is one of two apps built on BONES, a runtime that gives every AI action the control that fits how undoable it is. Receipt public key: <code id="pubkey">…</code></p>
+</footer>
+</body>
+</html>

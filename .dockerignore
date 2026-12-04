@@ -1,0 +1,17 @@
+.git
+.venv
+.venv311
+**/__pycache__
+.pytest_cache
+.hypothesis
+_reference
+tests
+docs
+mcp
+scripts
+.kiro
+*.md
+!apps/**/README.md
+.env
+.env.*
+*.key

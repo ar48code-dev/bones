@@ -15,7 +15,7 @@ Status words: **Real** = built here and tested; the test files are named in `doc
 | Signed policy, receipts | Real | Ed25519 in pure Python (`bones/ed25519.py`, RFC 8032 vectors, cross-checked against the `cryptography` package in tests); keys on the same machine, so tamper-evident, not tamper-proof |
 | Standalone receipt verifier | Real | `scripts/verify_receipt.py`, standard library only; cannot show that the last receipts were cut off unless told how many to expect |
 | Approval tokens | Real | HMAC-SHA256, single use, expiring, bound to the plan hash and the state root; a same-user process that can read memory could read the secret (not claimed to be prevented) |
-| Access rules for the approve route | Real rules, **not yet wired to a web route** | `bones/access.py` (agent credential gets 403, session cookie, CSRF, Origin); the apps wire it in and test the real route |
+| Access rules for the approve route | Real, wired in ORBIT | `bones/access.py` (agent credential gets 403, session cookie, CSRF, Origin); ORBIT's run and undo routes are tested over HTTP, including 403 for the agent credential. Second Chance wires it in its own tests |
 | Masking of secrets and personal data; consent for file contents | Real filter | patterns only: names and addresses pass through; hides many long numbers that are not cards. **No language model is connected**, so what is tested is what a planner is shown |
 | Planner: `RuleBasedOrganizer` | Real, deterministic | keyword rules (type or month); no AI model; it refuses what it does not understand |
 | Planner: language model | **Not built** | the runtime enforces every rule for any planner (P14) |
@@ -26,8 +26,8 @@ Status words: **Real** = built here and tested; the test files are named in `doc
 | MCP server `bones-verifier` | Real | five read-only tools; no approval, apply or undo tool; Kiro loading it in the IDE has not been checked yet |
 | Kiro hooks | Real files and scripts | hooks 3 and 4 seen firing in the IDE; hooks 1, 2, 5, 6 not yet seen (`docs/KIRO_HOOKS.md`) |
 | Project page `docs/site/` | Real page, **simulated demos** | three clearly labelled simulations in the browser; it reads `scorecard.json` and `mutants.json` |
-| ORBIT app | **Not built yet** | |
-| Hosted ORBIT | **Not built yet; will be** the real engine on a per-session sandbox folder | never touches host files |
+| ORBIT app (`apps/orbit/`) | Real | the real engine behind real HTTP routes and a plain-JavaScript page; tested through the routes and in a real headless Chrome (all 66 attacks, run, undo). The planner is keyword rules, not a language model. Local mode (your own folders) is **not built** |
+| Hosted ORBIT | Container image builds and runs (checked locally, Python 3.11, non-root, restart recovery checked); **not deployed yet** (host not chosen) | real engine on a per-session generated folder with caps; never touches host files; `/api/info` reports what the host's kernel supports |
 | Voice input, screen reading | Not built | not planned |
 | Desktop installer | Not built | web app and a hosted sandbox only |
 | Numbers in docs and UI | Real runs only | each with its command, seed and commit |

@@ -1,0 +1,4 @@
+# What the hosted apps need at run time (bones/ itself uses only the standard library plus jsonschema).
+fastapi>=0.110
+uvicorn>=0.29
+jsonschema>=4

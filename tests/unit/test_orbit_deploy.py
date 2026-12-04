@@ -1,0 +1,40 @@
+"""O14: the deploy files for ORBIT. Checks what can be checked without building an image: Python 3.11, a non-root user, only the folders the app needs,
+no secret copied in, a health check, the app started through its factory, and requirements that match what the code imports."""
+import os
+import re
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+DOCKER = open(os.path.join(REPO, "Dockerfile"), encoding="utf-8").read()
+IGNORE = open(os.path.join(REPO, ".dockerignore"), encoding="utf-8").read().split()
+def test_the_image_is_python_311_and_runs_as_a_non_root_user():
+    assert re.search(r"^FROM python:3\.11-slim$", DOCKER, re.M)
+    assert re.search(r"^USER orbit$", DOCKER, re.M) and "--uid 1000" in DOCKER
+def test_only_the_runtime_and_the_app_are_copied_and_no_secret_or_key():
+    copies = re.findall(r"^COPY (\S+) ", DOCKER, re.M)
+    assert set(copies) == {"requirements-app.txt", "bones", "apps/__init__.py", "apps/orbit"}
+    for pattern in (".env", ".env.*", "*.key", ".git", "_reference", ".kiro"):
+        assert pattern in IGNORE, pattern
+    assert not re.search(r"(?i)(secret|token|password|api[_-]?key)\s*=\s*\S{8,}", DOCKER)
+def test_the_container_starts_the_app_factory_listens_on_all_interfaces_and_has_a_health_check():
+    assert "apps.orbit.server:make_app --factory" in DOCKER and "--host 0.0.0.0" in DOCKER and "${PORT:-8000}" in DOCKER and "HEALTHCHECK" in DOCKER and "/health" in DOCKER
+def test_state_goes_to_a_data_folder_owned_by_the_app_user():
+    assert "ORBIT_BASE_DIR=/data/orbit" in DOCKER and "chown orbit:orbit /data" in DOCKER
+def test_the_app_requirements_cover_what_the_code_imports():
+    req = open(os.path.join(REPO, "requirements-app.txt"), encoding="utf-8").read().lower()
+    for package in ("fastapi", "uvicorn", "jsonschema"):
+        assert package in req
+    for forbidden in ("pytest", "hypothesis", "httpx", "mcp", "cryptography"):
+        assert forbidden not in req, forbidden
+def test_the_modules_in_the_image_import_only_what_the_image_installs():
+    import ast
+    allowed = {"fastapi", "starlette", "uvicorn", "jsonschema", "pydantic", "bones", "apps"}
+    stdlib = set(__import__("sys").stdlib_module_names)
+    for folder in ("apps/orbit", "bones"):
+        for base, _, files in os.walk(os.path.join(REPO, folder)):
+            for name in files:
+                if not name.endswith(".py"):
+                    continue
+                tree = ast.parse(open(os.path.join(base, name), encoding="utf-8").read())
+                for node in ast.walk(tree):
+                    mods = [a.name.split(".")[0] for a in node.names] if isinstance(node, ast.Import) else ([node.module.split(".")[0]] if isinstance(node, ast.ImportFrom) and node.level == 0 and node.module else [])
+                    for m in mods:
+                        assert m in stdlib or m in allowed, (os.path.join(base, name), m)

@@ -28,6 +28,6 @@ fuzz:           ## randomized proof run on the real engine; override with `make 
 mutants:        ## the headline planted bugs (R25) -> docs/mutants.json; `make fuzz` afterwards embeds the result in docs/scorecard.json
 	$(PY) tests/mutation/run_mutants.py --out docs/mutants.json
 orbit:          ## local ORBIT app on http://127.0.0.1:8000
-	$(PY) -m uvicorn apps.orbit.server:app --port 8000
+	$(PY) -m uvicorn apps.orbit.server:make_app --factory --port 8000
 second-chance:  ## local Second Chance app on http://127.0.0.1:8001
 	$(PY) -m uvicorn apps.second_chance.server:app --port 8001
