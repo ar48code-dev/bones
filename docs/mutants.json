@@ -2,9 +2,9 @@
   "command": "python tests/mutation/run_mutants.py",
   "commit": {
     "dirty": false,
-    "hash": "c1c3bef28051192452eebb652b784915ea661008"
+    "hash": "5da078c8652ead6acd029ccb5ece6f1b62d81c58"
   },
-  "generated_at_utc": "2026-12-03T18:01:30Z",
+  "generated_at_utc": "2026-12-04T14:50:14Z",
   "killed": 8,
   "mutants": [
     {
@@ -14,7 +14,7 @@
       "id": "M1",
       "killed_by": "tests/unit/test_engine.py::test_apply_then_undo_restores_the_scope_at_e3[fdwalk]",
       "name": "undo does not restore folder modification times",
-      "seconds": 2.8,
+      "seconds": 6.3,
       "status": "killed",
       "tests_run": [
         "tests/unit/test_engine.py",
@@ -29,7 +29,7 @@
       "id": "M2",
       "killed_by": "tests/unit/test_engine.py::test_inverse_information_is_in_the_journal_before_the_effect",
       "name": "the intent record is written after the effect instead of before the effect",
-      "seconds": 2.7,
+      "seconds": 5.3,
       "status": "killed",
       "tests_run": [
         "tests/unit/test_engine.py",
@@ -45,7 +45,7 @@
       "id": "M3",
       "killed_by": "tests/unit/test_engine.py::test_the_state_directory_must_be_outside_the_scope",
       "name": "the check that the state folder is outside the scope compares text prefixes instead of path components",
-      "seconds": 2.6,
+      "seconds": 5.3,
       "status": "killed",
       "tests_run": [
         "tests/unit/test_engine.py",
@@ -60,7 +60,7 @@
       "id": "M4",
       "killed_by": "tests/unit/test_engine.py::test_an_edit_after_the_plan_is_preserved_and_reported_as_a_conflict",
       "name": "undo does not check whether the file changed since the plan ran (it overwrites the user's edit)",
-      "seconds": 2.7,
+      "seconds": 3.5,
       "status": "killed",
       "tests_run": [
         "tests/unit/test_engine.py",
@@ -76,7 +76,7 @@
       "id": "M5",
       "killed_by": "tests/unit/test_simulate.py::test_rejections_name_their_rule[action1-R3.destination_exists]",
       "name": "the simulator ignores 'the destination already exists' for a move",
-      "seconds": 2.2,
+      "seconds": 2.8,
       "status": "killed",
       "tests_run": [
         "tests/unit/test_simulate.py",
@@ -91,7 +91,7 @@
       "id": "M6",
       "killed_by": "tests/unit/test_journal.py::test_known_answer_the_hash_input_is_what_the_design_says",
       "name": "the journal's record hash leaves out the previous record's hash",
-      "seconds": 3.4,
+      "seconds": 2.7,
       "status": "killed",
       "tests_run": [
         "tests/unit/test_journal.py",
@@ -106,7 +106,7 @@
       "id": "M7",
       "killed_by": "tests/unit/test_atomic_plans.py::test_a_failing_step_rolls_the_earlier_steps_back_to_e3_and_reports_it",
       "name": "an atomic plan does not roll back when a step fails",
-      "seconds": 3.3,
+      "seconds": 3.1,
       "status": "killed",
       "tests_run": [
         "tests/unit/test_atomic_plans.py",
@@ -121,7 +121,7 @@
       "id": "M8",
       "killed_by": "tests/unit/test_engine.py::test_a_second_undo_changes_nothing_and_says_so",
       "name": "a second undo is not a no-op (undone plans are undone again)",
-      "seconds": 3.5,
+      "seconds": 3.6,
       "status": "killed",
       "tests_run": [
         "tests/unit/test_engine.py",
@@ -142,12 +142,12 @@
       "run_planner_mutants.py": 24,
       "run_policy_mutants.py": 19,
       "run_prompt3_mutants.py": 36,
-      "run_prompt4_mutants.py": 66,
+      "run_prompt4_mutants.py": 70,
       "run_summary_mutants.py": 10,
       "run_timeline_mutants.py": 18
     },
     "not_counted": [],
-    "total": 222
+    "total": 226
   },
   "python": "3.10.12",
   "schema": 1,
