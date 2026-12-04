@@ -77,7 +77,7 @@ def create_app(service: SecondChanceService, *, allowed_origins: list[str], agen
         yield
         stop.set()
 
-    app = FastAPI(title="Staged Pay (simulated provider)", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
+    app = FastAPI(title="Staged Pay (simulated provider)", docs_url=None, redoc_url=None, openapi_url=None, telemetry={"tracing": False}, lifespan=lifespan)
     app.state.access = access
     app.state.service = service
     app.state.chaos_slots = threading.BoundedSemaphore(CHAOS_SLOTS)
