@@ -38,3 +38,32 @@ def test_the_modules_in_the_image_import_only_what_the_image_installs():
                     mods = [a.name.split(".")[0] for a in node.names] if isinstance(node, ast.Import) else ([node.module.split(".")[0]] if isinstance(node, ast.ImportFrom) and node.level == 0 and node.module else [])
                     for m in mods:
                         assert m in stdlib or m in allowed, (os.path.join(base, name), m)
+# --- Second Chance has its own image ----------------------------------------------------------------------------------------------------
+SC = open(os.path.join(REPO, "Dockerfile.second_chance"), encoding="utf-8").read()
+def test_the_second_chance_image_is_python_311_non_root_and_copies_only_its_own_app():
+    assert re.search(r"^FROM python:3\.11-slim$", SC, re.M) and re.search(r"^USER sc$", SC, re.M)
+    assert set(re.findall(r"^COPY (\S+) ", SC, re.M)) == {"requirements-app.txt", "bones", "apps/__init__.py", "apps/second_chance"}
+    assert "apps/orbit" not in SC and "apps.second_chance.server:make_app --factory" in SC and "HEALTHCHECK" in SC and "SC_BASE_DIR=/data/second-chance" in SC
+    assert not re.search(r"(?i)(secret|token|password|api[_-]?key)\s*=\s*\S{8,}", SC)
+def test_neither_app_imports_the_other_and_bones_imports_neither():
+    import ast
+    for folder, banned in (("apps/orbit", "apps.second_chance"), ("apps/second_chance", "apps.orbit"), ("bones", "apps")):
+        for base, _, files in os.walk(os.path.join(REPO, folder)):
+            for name in files:
+                if name.endswith(".py"):
+                    tree = ast.parse(open(os.path.join(base, name), encoding="utf-8").read())
+                    for node in ast.walk(tree):
+                        mods = [a.name for a in node.names] if isinstance(node, ast.Import) else ([node.module] if isinstance(node, ast.ImportFrom) and node.module and node.level == 0 else [])
+                        assert not [m for m in mods if m == banned or m.startswith(banned + ".")], (base, name, mods)
+def test_second_chance_modules_import_only_what_its_image_installs():
+    import ast
+    allowed = {"fastapi", "starlette", "uvicorn", "jsonschema", "pydantic", "bones", "apps"}
+    stdlib = set(__import__("sys").stdlib_module_names)
+    for base, _, files in os.walk(os.path.join(REPO, "apps", "second_chance")):
+        for name in files:
+            if name.endswith(".py"):
+                tree = ast.parse(open(os.path.join(base, name), encoding="utf-8").read())
+                for node in ast.walk(tree):
+                    mods = [a.name.split(".")[0] for a in node.names] if isinstance(node, ast.Import) else ([node.module.split(".")[0]] if isinstance(node, ast.ImportFrom) and node.level == 0 and node.module else [])
+                    for m in mods:
+                        assert m in stdlib or m in allowed, (name, m)

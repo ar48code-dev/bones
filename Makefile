@@ -30,4 +30,4 @@ mutants:        ## the headline planted bugs (R25) -> docs/mutants.json; `make f
 orbit:          ## local ORBIT app on http://127.0.0.1:8000
 	$(PY) -m uvicorn apps.orbit.server:make_app --factory --port 8000
 second-chance:  ## local Second Chance app on http://127.0.0.1:8001
-	$(PY) -m uvicorn apps.second_chance.server:app --port 8001
+	$(PY) -m uvicorn apps.second_chance.server:make_app --factory --port 8001

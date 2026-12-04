@@ -24,7 +24,7 @@ HASH_DOMAIN = b"bones-receipt-hash-v1\n"
 SIG_DOMAIN = b"bones-receipt-v1\n"
 FIELDS = ("v", "n", "plan_id", "intent", "planner", "status", "scope_mode", "rename_mode", "state_root_before", "state_root_after",
           "approval_nonce_sha256", "steps", "journal", "runtime_version", "started_ns", "finished_ns", "prev", "hash", "sig")
-STATUSES = ("applied", "aborted", "failed")
+STATUSES = ("applied", "aborted", "failed", "committed", "cancelled", "expired", "refunded")      # file plans, then the end states of a staged payment
 Result = namedtuple("Result", "ok count first_bad reason head")
 
 # --- Ed25519 verify (RFC 8032 section 5.1) ---------------------------------------------------------------------------------

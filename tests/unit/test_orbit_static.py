@@ -85,3 +85,17 @@ def test_the_server_serves_the_page_with_the_policy_and_the_script_with_a_javasc
     finally:
         client.close()
         service.close()
+
+def test_the_page_can_start_from_a_seed_given_in_the_address_and_only_a_plain_number_is_used():
+    assert "URLSearchParams(location.search).get(\"seed\")" in JS and "/^[0-9]{1,18}$/" in JS
+def test_the_seed_in_the_address_gives_the_same_folder_every_time(tmp_path):
+    from apps.orbit.server import create_app
+    from apps.orbit.service import OrbitConfig, OrbitService
+    service = OrbitService(OrbitConfig(base_dir=str(tmp_path / "o")))
+    try:
+        a, b = service.create_sandbox(seed=714087926), service.create_sandbox(seed=714087926)
+        assert (a["files"], a["bytes"]) == (b["files"], b["bytes"]) and service.list_tree(a["sandbox_id"]) == service.list_tree(b["sandbox_id"])
+        plan = service.propose(a["sandbox_id"], "organize by type")
+        assert len(plan["steps"]) > 50 and plan["needs_confirmation"] is True            # the browser test relies on this seed asking for confirmation
+    finally:
+        service.close()

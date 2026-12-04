@@ -39,7 +39,7 @@
     return "Could not reach the server.";
   }
   async function guarded(fn) {
-    if (state.busy) return;
+    if (state.busy) { say("One moment, still working on the last step. Try again."); return; }
     state.busy = true;
     document.body.setAttribute("aria-busy", "true");
     try { await fn(); } catch (err) { say(problem(err)); showRefusal({ rule: "request", message: problem(err) }); }
@@ -70,7 +70,7 @@
     if (sandbox.recovered && sandbox.recovered.length) {
       showRefusal({ rule: "restart", message: "The server restarted while ORBIT was working. It recovered: " + sandbox.recovered.join("; ") + ". Check the timeline for an Undo." }, true);
     }
-    await Promise.all([loadTree(), loadTimeline()]);
+    Promise.all([loadTree(), loadTimeline()]).catch(function () {});       // not awaited: the page is usable at once, and a click must not be dropped while these load
     $("goal").focus();
   }
   async function ensureLogin() { if (!state.csrf) await login(); }
@@ -84,7 +84,8 @@
   }
   async function start() {
     await ensureLogin();
-    var made = await api("POST", "/api/sandbox", {});
+    var asked = new URLSearchParams(location.search).get("seed");                   // ?seed=714087926 gives the same messy folder again
+    var made = await api("POST", "/api/sandbox", /^[0-9]{1,18}$/.test(asked || "") ? { seed: Number(asked) } : {});
     await enter(made);
     say("A messy folder is ready. Choose a goal.");
   }

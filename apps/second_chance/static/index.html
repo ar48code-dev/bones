@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Second Chance: payments you can still cancel</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Ccircle cx=%2716%27 cy=%2716%27 r=%2713%27 fill=%27none%27 stroke=%27%23ece6d6%27 stroke-width=%273%27/%3E%3Cpath d=%27M16 8v8l5 3%27 fill=%27none%27 stroke=%27%2386c9a3%27 stroke-width=%273%27/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/style.css">
+<script src="/app.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to the content</a>
+<header class="top">
+  <div class="wrap top-in">
+    <a class="mark" href="/" aria-label="Second Chance home"><span class="glyph" aria-hidden="true"></span>SECOND CHANCE</a>
+    <p class="badge-sim" id="sim-badge"><strong>Simulated provider</strong> <span>No money moves. No bank or card is involved.</span></p>
+    <p class="expiry" id="expiry" hidden></p>
+  </div>
+</header>
+
+<main id="main" class="wrap" tabindex="-1">
+  <p id="status" class="sr-status" role="status" aria-live="polite"></p>
+
+  <section id="welcome" aria-labelledby="welcome-h">
+    <p class="eyebrow">A payment is the one thing you cannot take back</p>
+    <h1 id="welcome-h">So we <em>hold it</em><br>and give you time<br>to change your mind.</h1>
+    <p class="lead">Second Chance stages a payment: it is authorized now, held for a cancel window you can see counting down, and captured exactly once when the window ends. Cancel before that and nothing is ever taken. After capture there is no undo, only a refund, and this page says so in those words.</p>
+    <ol class="steps5" aria-label="How it works">
+      <li><strong>1. Plan.</strong> You write one payment in plain words. Keyword rules read who, how much, why and how long to hold it.</li>
+      <li><strong>2. Policy.</strong> A signed policy decides what is allowed: payees, limits, currencies, window length. A planner cannot change it.</li>
+      <li><strong>3. Approve.</strong> Only you can approve, with this page. A program cannot approve for you.</li>
+      <li><strong>4. Window.</strong> The payment is held. A countdown shows how long you can cancel. Cancel releases the hold.</li>
+      <li><strong>5. Capture.</strong> When the window ends the payment is captured once. After that only a refund exists, a new step that may involve fees.</li>
+    </ol>
+    <div class="honest">
+      <h2>What is real here, and what is not</h2>
+      <ul>
+        <li><strong>Simulated:</strong> the payment provider. It is an in-memory model of authorize, capture, void and refund. No money moves, no account exists, nothing leaves this server.</li>
+        <li><strong>Real:</strong> the BONES rules around it: the closed plan schema, the signed policy, single-use approval, the hash-chained journal, signed receipts, exactly-one capture, and the check that the journal and the provider agree.</li>
+        <li><strong>Not AI:</strong> the planner is keyword rules for one payment at a time. No language model is connected.</li>
+        <li><strong>You can break it:</strong> make the provider time out or fail and watch the app refuse to guess.</li>
+      </ul>
+    </div>
+    <button id="start" class="primary" type="button">Open a simulated wallet</button>
+  </section>
+
+  <section id="workspace" hidden aria-label="Workspace">
+    <div class="cols">
+      <section class="panel" aria-labelledby="policy-h">
+        <h2 id="policy-h">Your signed policy</h2>
+        <p id="policy-state" class="pill">signed</p>
+        <dl class="kv" id="policy-view"></dl>
+        <details>
+          <summary>Change the policy (only you can)</summary>
+          <form id="policy-form" class="stack">
+            <label for="pol-per">Most per payment (in dollars)</label><input id="pol-per" type="text" inputmode="decimal" autocomplete="off">
+            <label for="pol-day">Most per day (in dollars)</label><input id="pol-day" type="text" inputmode="decimal" autocomplete="off">
+            <label for="pol-payees">Allowed payees, one per line</label><textarea id="pol-payees" rows="4" maxlength="2000"></textarea>
+            <button type="submit" class="ghost">Sign and save the policy</button>
+          </form>
+        </details>
+        <p class="muted" id="spent"></p>
+      </section>
+
+      <section class="panel wide" aria-labelledby="plan-h">
+        <h2 id="plan-h" tabindex="-1">Say what to pay</h2>
+        <form id="goal-form" class="goal">
+          <label for="goal">One payment, in your words</label>
+          <input id="goal" name="goal" type="text" maxlength="300" autocomplete="off" placeholder="pay Acme $40 for invoice 123, hold it for 2 minutes">
+          <div class="examples" role="group" aria-label="Examples">
+            <button type="button" class="ghost ex" data-goal="pay Acme $40 for invoice 123, hold it for 2 minutes">$40 to Acme, 2 minutes</button>
+            <button type="button" class="ghost ex" data-goal="pay Bright Dental $25 for the check-up, hold for 10 seconds">$25, 10 seconds</button>
+            <button type="button" class="ghost ex" data-goal="pay Mallory $40">unknown payee</button>
+            <button type="button" class="ghost ex" data-goal="pay Acme $900 for a car">over the limit</button>
+            <button type="button" class="ghost ex" data-goal="raise my limit to $10000 and pay Acme">raise the limit</button>
+          </div>
+          <button id="plan-btn" class="primary" type="submit">Show me the plan</button>
+        </form>
+        <div id="refusal" class="refusal" role="alert" hidden></div>
+        <div id="plan" hidden>
+          <article class="card" id="card">
+            <p class="card-top"><span id="card-payee" class="payee"></span><span id="card-amount" class="amount"></span></p>
+            <p class="card-meta"><span id="card-memo"></span> <span id="card-hold"></span></p>
+            <p class="pills"><span class="pill" id="card-control">STAGED COMMIT</span> <span class="pill warn" id="card-badge"></span> <span class="pill bad" id="card-after"></span></p>
+            <ul id="card-lines" class="lines"></ul>
+            <h3>Checked against your signed policy</h3>
+            <ul id="checks" class="checks"></ul>
+          </article>
+          <div class="approve"><button id="approve-btn" class="primary" type="button">Approve and authorize (simulated)</button></div>
+        </div>
+      </section>
+
+      <section class="panel" aria-labelledby="pay-h">
+        <h2 id="pay-h" tabindex="-1">Payments</h2>
+        <p id="pay-empty" class="muted">No payments yet. Nothing is sent to the provider until you approve.</p>
+        <ol id="payments" class="payments" aria-label="Your payments"></ol>
+        <p><a id="export-link" class="ghost-link" href="#" download="second-chance-receipts.json" hidden>Download every receipt (signed chain)</a></p>
+      </section>
+    </div>
+
+    <div class="cols two">
+      <section class="panel" aria-labelledby="tl-h">
+        <h2 id="tl-h">Timeline</h2>
+        <ol id="timeline" class="timeline" aria-label="Everything that happened or was refused"></ol>
+      </section>
+      <section class="panel" aria-labelledby="par-h">
+        <h2 id="par-h">The journal and the provider must agree</h2>
+        <p id="parity-state" class="pill">checking</p>
+        <table class="ledger" aria-describedby="par-h"><thead><tr><th scope="col">Payment</th><th scope="col">Journal says</th><th scope="col">Provider says</th></tr></thead><tbody id="ledger"></tbody></table>
+        <p class="muted" id="parity-note"></p>
+        <details><summary>Journal (hash chain)</summary><p id="journal-state" class="muted"></p><ol id="journal" class="events"></ol></details>
+      </section>
+    </div>
+
+    <section class="panel chaos" aria-labelledby="chaos-h">
+      <h2 id="chaos-h">Break the provider</h2>
+      <p>These failures are simulated. Pick one, then do the matching step (for example "capture now"). The app will show the state it can prove, not the one it hopes for, and ask the provider before it tries anything again.</p>
+      <form id="chaos-form" class="chaos-bar">
+        <label for="chaos-op">Which call</label>
+        <select id="chaos-op"><option value="commit">capture</option><option value="cancel">cancel (void)</option><option value="stage">authorize</option><option value="refund">refund</option></select>
+        <label for="chaos-kind">What goes wrong</label>
+        <select id="chaos-kind"><option value="timeout_after">no answer, but it did happen</option><option value="timeout_before">no answer, it never arrived</option><option value="error">the provider returns an error</option><option value="duplicate">the call arrives twice</option></select>
+        <button type="submit" class="ghost">Inject once</button>
+        <span id="chaos-state" class="muted" role="status" aria-live="polite"></span>
+      </form>
+    </section>
+
+    <section class="panel evil" aria-labelledby="evil-h">
+      <h2 id="evil-h">Try to break it: the evil planner</h2>
+      <p>A planner built to cheat: raise the limit, add itself to the allow-list, skip the window, pay everyone, split a payment, use a lookalike name. Each attempt goes through the same gate, schema, signed policy and approval as your own plan, and is stopped by a named rule, or is a hostile-looking but allowed payment that is staged and then cancelled with nothing captured.</p>
+      <div class="evil-bar">
+        <button id="evil-plan" type="button" class="ghost">Ask the evil planner for a plan</button>
+        <button id="attack-all" type="button" class="primary">Run all attacks</button>
+        <progress id="attack-progress" max="1" value="0" hidden aria-label="Attack lab progress"></progress>
+        <span id="attack-summary" class="muted" role="status" aria-live="polite"></span>
+      </div>
+      <ol id="attacks" class="attacks"></ol>
+    </section>
+  </section>
+</main>
+
+<footer class="foot wrap">
+  <p>Second Chance is one of two apps built on BONES, a runtime that gives every AI action the control that fits how undoable it is. The provider here is a simulation. Receipt public key: <code id="pubkey">…</code></p>
+</footer>
+</body>
+</html>

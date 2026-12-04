@@ -1,0 +1,16 @@
+# Second Chance (simulated provider) on Python 3.11. Build:  docker build -f Dockerfile.second_chance -t second-chance .
+# Run:  docker run -p 8001:8001 -e SC_ALLOWED_ORIGINS=http://127.0.0.1:8001 second-chance
+# No credentials are needed or read. The payment provider is a SIMULATION in memory: no money moves and nothing leaves the container.
+FROM python:3.11-slim
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 SC_BASE_DIR=/data/second-chance
+RUN useradd --system --create-home --uid 1000 sc && mkdir -p /data && chown sc:sc /data
+WORKDIR /app
+COPY requirements-app.txt .
+RUN pip install -r requirements-app.txt
+COPY bones ./bones
+COPY apps/__init__.py ./apps/__init__.py
+COPY apps/second_chance ./apps/second_chance
+USER sc
+EXPOSE 8001
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s CMD python -c "import os,urllib.request;urllib.request.urlopen('http://127.0.0.1:%s/health' % os.environ.get('PORT','8001'),timeout=3)"
+CMD ["sh", "-c", "exec python -m uvicorn apps.second_chance.server:make_app --factory --host 0.0.0.0 --port ${PORT:-8001} --no-server-header"]

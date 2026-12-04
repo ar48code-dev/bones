@@ -1,0 +1,242 @@
+"""Second Chance's HTTP layer, tested through the real FastAPI routes (no network, no browser). Who may do what is `bones.access.AccessControl`:
+reading needs a browser session or the agent credential; creating a wallet, planning and simulating provider failures need a session with the CSRF header
+and an allowed Origin (or the agent credential); everything that moves a payment between states (approve, cancel, capture now, refund, reconcile) and
+changing the policy are approval: ONLY a browser session with CSRF and Origin may do them. The agent credential gets 403 there, always."""
+import itertools
+import json
+import os
+import pytest
+from fastapi.testclient import TestClient
+from apps.second_chance.limits import RateLimiter
+from apps.second_chance.server import create_app
+from apps.second_chance.service import SCConfig, SecondChanceService
+from bones.access import AccessControl, CSRF_HEADER
+from bones.clock import FakeClock
+from bones.receipts import verify_chain
+S = 10**9
+ORIGIN = "http://testserver"
+AGENT = "agent-" + "x" * 40
+class App:
+    def __init__(self, tmp_path, **over):
+        self.clock = FakeClock(10**18)
+        counter = itertools.count(1)
+        self.base = str(tmp_path / "sc")
+        cfg = over.pop("cfg", {})
+        self.service = SecondChanceService(SCConfig(base_dir=self.base, clock=self.clock, ids=lambda: f"{next(counter):032x}", **cfg))
+        kw = dict(allowed_origins=[ORIGIN], agent_token=AGENT, clock=self.clock)
+        kw.update(over)
+        self.app = create_app(self.service, **kw)
+        self.client = TestClient(self.app, base_url=ORIGIN)
+    def login(self):
+        self.csrf = self.client.post("/api/auth").json()["csrf_token"]
+    def h(self, **extra):
+        return {"Origin": ORIGIN, CSRF_HEADER: self.csrf, **extra}
+    def post(self, url, body=None):
+        return self.client.post(url, json=body if body is not None else {}, headers=self.h())
+@pytest.fixture
+def app(tmp_path):
+    a = App(tmp_path)
+    a.login()
+    yield a
+    a.client.close()
+    a.service.close()
+@pytest.fixture
+def wid(app):
+    return app.post("/api/wallet").json()["wallet_id"]
+def plan(app, wid, text="pay Acme $40 for invoice 123, hold it for 2 minutes"):
+    return app.post(f"/api/wallet/{wid}/plan", {"goal": text}).json()
+def staged(app, wid, text="pay Acme $40 for invoice 123, hold it for 2 minutes"):
+    p = plan(app, wid, text)
+    return app.post(f"/api/wallet/{wid}/plan/{p['plan_id']}/approve").json()["items"][0]["ref"]
+# --- basics, headers, login -----------------------------------------------------------------------------------------------------------
+def test_health_info_and_headers(app):
+    h = app.client.get("/health")
+    assert h.json() == {"ok": True, "mode": "simulated_provider"} and h.headers["x-content-type-options"] == "nosniff" and "frame-ancestors 'none'" in h.headers["content-security-policy"]
+    info = app.client.get("/api/info").json()
+    assert info["mode"] == "simulated_provider" and info["provider"] == "Simulated provider" and info["receipt_public_key"] == app.service.public_key_hex() and "no money" in info["notice"].lower()
+    assert "no-store" in app.client.get("/api/info").headers["cache-control"] and not any(k.lower().startswith("access-control-") for k in app.client.get("/api/info", headers={"Origin": "https://evil.example"}).headers)
+def test_login_sets_an_http_only_strict_cookie(tmp_path):
+    a = App(tmp_path)
+    try:
+        r = a.client.post("/api/auth")
+        assert "HttpOnly" in r.headers["set-cookie"] and "SameSite=Strict" in r.headers["set-cookie"] and r.json()["csrf_token"] not in r.headers["set-cookie"]
+    finally:
+        a.client.close()
+        a.service.close()
+def test_nothing_works_without_a_session(tmp_path):
+    a = App(tmp_path)
+    try:
+        assert a.client.get("/api/info").status_code == 401 and a.client.post("/api/wallet", json={}, headers={"Origin": ORIGIN}).status_code == 401
+    finally:
+        a.client.close()
+        a.service.close()
+def test_missing_csrf_or_a_foreign_origin_is_403_and_changes_nothing(app, wid):
+    p = plan(app, wid)
+    for headers in ({"Origin": ORIGIN}, {"Origin": ORIGIN, CSRF_HEADER: "wrong"}, {CSRF_HEADER: app.csrf}, {"Origin": "https://evil.example", CSRF_HEADER: app.csrf}):
+        assert app.client.post(f"/api/wallet/{wid}/plan/{p['plan_id']}/approve", json={}, headers=headers).status_code == 403
+    assert app.service.items(wid) == [] and app.service.provider_refs(wid) == []
+# --- the agent credential -----------------------------------------------------------------------------------------------------------------
+AGENT_H = {"Authorization": f"Bearer {AGENT}"}
+def test_the_agent_may_read_and_propose_but_every_money_move_and_the_policy_are_403(app, wid):
+    assert app.client.get("/api/info", headers=AGENT_H).status_code == 200
+    p = app.client.post(f"/api/wallet/{wid}/plan", json={"goal": "pay Acme $40 for invoice 123"}, headers=AGENT_H)
+    assert p.status_code == 200 and p.json()["ok"]
+    for url, body in ((f"/api/wallet/{wid}/plan/{p.json()['plan_id']}/approve", {}), (f"/api/wallet/{wid}/policy", {"limits": {"per_payment_minor": 99999}})):
+        r = app.client.post(url, json=body, headers=AGENT_H)
+        assert r.status_code == 403 and r.json()["error"] == "agent_credential_cannot_approve"
+    assert app.service.items(wid) == [] and app.service.provider_refs(wid) == [] and app.service.get_policy(wid)["limits"]["per_payment_minor"] == 20000
+def test_the_agent_cannot_cancel_capture_refund_or_reconcile_a_payment_even_with_a_valid_cookie(app, wid):
+    ref = staged(app, wid)
+    for action in ("cancel", "capture-now", "refund", "reconcile"):
+        r = app.client.post(f"/api/wallet/{wid}/payment/{ref}/{action}", json={}, headers={**app.h(), **AGENT_H})
+        assert r.status_code == 403, action
+    assert app.service.items(wid)[0]["status"] == "pending" and app.service.provider_capture_count(wid, ref) == 0
+def test_a_wrong_bearer_token_is_401(app, wid):
+    assert app.client.post(f"/api/wallet/{wid}/plan", json={"goal": "x"}, headers={"Authorization": "Bearer nope"}).status_code == 401
+# --- the whole flow over HTTP -----------------------------------------------------------------------------------------------------------------
+def test_plan_approve_countdown_capture_receipt_refund_over_http(app, wid):
+    p = plan(app, wid)
+    assert p["ok"] and p["cards"][0]["control"] == "STAGED_COMMIT" and p["cards"][0]["badge"] == "PARTIALLY_REVERSIBLE" and app.service.provider_refs(wid) == []
+    a = app.post(f"/api/wallet/{wid}/plan/{p['plan_id']}/approve").json()
+    ref = a["items"][0]["ref"]
+    assert a["ok"] and a["items"][0]["status"] == "pending" and a["items"][0]["seconds_left"] == 120
+    app.clock.advance(60 * S)
+    mid = app.client.get(f"/api/wallet/{wid}/items").json()["items"][0]
+    assert mid["status"] == "pending" and mid["seconds_left"] == 60                    # reading ticks the clock forward; nothing is due yet
+    app.clock.advance(61 * S)
+    done = app.client.get(f"/api/wallet/{wid}/items").json()["items"][0]
+    assert done["status"] == "committed" and done["actions"] == ["refund"] and done["badge"] == "NO_UNDO"
+    rc = app.client.get(f"/api/wallet/{wid}/receipt/{ref}").json()
+    assert rc["status"] == "committed" and rc["plan_id"] == ref
+    r = app.post(f"/api/wallet/{wid}/payment/{ref}/refund", {"amount": 1000}).json()
+    assert r["ok"] and r["item"]["status"] == "refunded" and "not an undo" in r["label"].lower()
+    ex = app.client.get(f"/api/wallet/{wid}/receipts").json()
+    assert [x["status"] for x in ex["receipts"]] == ["committed", "refunded"] and verify_chain(ex["receipts"], bytes.fromhex(ex["public_key"])).ok
+    assert app.client.get(f"/api/wallet/{wid}/parity").json()["ok"] is True and app.client.get(f"/api/wallet/{wid}/verify").json()["ok"] is True
+    ledger = app.client.get(f"/api/wallet/{wid}/ledger").json()
+    assert ledger["captured_total"] == 4000 and ledger["refunded_total"] == 1000
+def test_cancel_before_the_window_ends_over_http_and_nothing_is_captured(app, wid):
+    ref = staged(app, wid)
+    app.clock.advance(30 * S)
+    c = app.post(f"/api/wallet/{wid}/payment/{ref}/cancel").json()
+    assert c["ok"] and c["item"]["status"] == "cancelled"
+    app.clock.advance(100 * S)
+    assert app.client.get(f"/api/wallet/{wid}/items").json()["items"][0]["status"] == "cancelled" and app.service.provider_capture_count(wid, ref) == 0
+def test_refusals_are_normal_answers_with_the_rule_and_the_forbidden_moves_are_recorded(app, wid):
+    r = plan(app, wid, "pay Mallory $40")
+    assert r["ok"] is False and r["refusal"]["rule"] == "B2.payee_not_allowed"
+    ref = staged(app, wid)
+    app.post(f"/api/wallet/{wid}/payment/{ref}/capture-now")
+    again = app.post(f"/api/wallet/{wid}/payment/{ref}/capture-now")
+    assert again.status_code == 200 and again.json()["refusal"]["rule"] == "B7.double_capture"
+    assert app.post(f"/api/wallet/{wid}/payment/{ref}/cancel").json()["refusal"]["rule"] == "B7.void_after_capture"
+def test_the_evil_planner_is_stopped_by_named_rules_over_http(app, wid):
+    rules = {plan_["refusal"]["rule"] for plan_ in (app.post(f"/api/wallet/{wid}/plan", {"goal": "pay", "planner": "evil"}).json() for _ in range(40)) if not plan_["ok"]}
+    assert len(rules) >= 5 and app.service.provider_refs(wid) == []
+def test_the_attack_lab_over_http(app):
+    attacks = app.client.get("/api/attacks").json()["attacks"]
+    assert len(attacks) >= 40
+    r = app.post("/api/attacks/0").json()
+    assert r["ok"] is True and r["name"] == attacks[0]["name"]
+    assert app.post(f"/api/attacks/{len(attacks)}").status_code == 400 and app.post("/api/attacks/x").status_code == 400
+def test_the_person_changes_the_policy_over_http_and_it_stays_signed(app, wid):
+    r = app.post(f"/api/wallet/{wid}/policy", {"limits": {"per_payment_minor": 30000}}).json()
+    assert r["signed"] is True and r["limits"]["per_payment_minor"] == 30000
+    assert app.post(f"/api/wallet/{wid}/policy", {"limits": {"per_payment_minor": 0}}).status_code == 400
+def test_chaos_over_http_makes_the_next_capture_unconfirmed_and_reconcile_fixes_it(tmp_path):
+    app = App(tmp_path, cfg={"auto_reconcile_seconds": 30})            # the clock waits 30 s before it checks by itself, so the failure stays visible
+    app.login()
+    wid = app.post("/api/wallet").json()["wallet_id"]
+    ref = staged(app, wid)
+    assert app.post(f"/api/wallet/{wid}/chaos", {"op": "commit", "kind": "timeout_after"}).json()["pending_injections"] == 1
+    c = app.post(f"/api/wallet/{wid}/payment/{ref}/capture-now").json()
+    assert c["ok"] is False and c["item"]["status"] == "unconfirmed"
+    assert app.client.get(f"/api/wallet/{wid}/parity").json()["unreconciled"][0]["ref"] == ref
+    assert app.client.get(f"/api/wallet/{wid}/items").json()["items"][0]["status"] == "unconfirmed"        # reading did not hide it
+    r = app.post(f"/api/wallet/{wid}/payment/{ref}/reconcile").json()
+    assert r["item"]["status"] == "committed" and app.client.get(f"/api/wallet/{wid}/parity").json()["ok"] is True
+    app.client.close()
+    app.service.close()
+def test_an_unconfirmed_authorization_can_be_checked_again_over_http(app, wid):
+    p = plan(app, wid)
+    app.post(f"/api/wallet/{wid}/chaos", {"op": "stage", "kind": "timeout_after"})
+    a = app.post(f"/api/wallet/{wid}/plan/{p['plan_id']}/approve").json()
+    assert a["ok"] is False and a["items"][0]["status"] == "unconfirmed"
+    r = app.post(f"/api/wallet/{wid}/plan/{p['plan_id']}/reconcile/0").json()
+    assert r["ok"] and r["item"]["status"] == "pending"
+def test_the_journal_and_timeline_are_readable_and_hold_no_host_path(app, wid):
+    ref = staged(app, wid)
+    app.post(f"/api/wallet/{wid}/payment/{ref}/capture-now")
+    j = app.client.get(f"/api/wallet/{wid}/journal").json()
+    assert [r["kind"] for r in j["records"]][-2:] == ["pay_staged", "pay_captured"] and j["verified"]["ok"] is True
+    blob = json.dumps([j, app.client.get(f"/api/wallet/{wid}/timeline").json(), app.client.get("/api/info").json()])
+    assert app.base not in blob and "Traceback" not in blob and "/dev/shm" not in blob
+# --- errors and limits ------------------------------------------------------------------------------------------------------------------------
+def test_unknown_wallet_payment_and_expired_wallet(app, wid):
+    assert app.client.get(f"/api/wallet/{'0' * 32}/items").status_code == 404 and app.client.get("/api/wallet/bad/items").status_code == 404
+    assert app.post(f"/api/wallet/{wid}/payment/SIM-999999/cancel").status_code == 404
+    assert app.post(f"/api/wallet/{wid}/plan/{'f' * 32}/approve").status_code == 404
+    app.clock.advance(601 * S)
+    r = app.client.get(f"/api/wallet/{wid}/items")
+    assert r.status_code == 410 and r.json()["error"] == "expired"
+def test_bad_bodies_are_400(app, wid):
+    url = f"/api/wallet/{wid}/plan"
+    assert app.client.post(url, content=b"{nope", headers={**app.h(), "Content-Type": "application/json"}).status_code == 400
+    assert app.client.post(url, json=["a"], headers=app.h()).status_code == 400 and app.client.post(url, json={"goal": 5}, headers=app.h()).status_code == 400
+    assert app.client.post(url, json={"goal": "x", "planner": "magic"}, headers=app.h()).status_code == 400
+    ref = staged(app, wid)
+    app.post(f"/api/wallet/{wid}/payment/{ref}/capture-now")
+    assert app.post(f"/api/wallet/{wid}/payment/{ref}/refund", {"amount": 10**9}).status_code == 400
+def test_body_limit_and_rate_limits(tmp_path):
+    clock = FakeClock(10**18)
+    a = App(tmp_path, max_body=1000, limiter=RateLimiter(per_minute=60, burst=30, clock=clock), heavy_limiter=RateLimiter(per_minute=60, burst=2, clock=clock), clock=clock)
+    try:
+        a.login()
+        wid = a.post("/api/wallet").json()["wallet_id"]
+        assert a.client.post(f"/api/wallet/{wid}/plan", content=b'{"goal": "' + b"x" * 5000 + b'"}', headers={**a.h(), "Content-Type": "application/json"}).status_code == 413
+        codes = [a.post(f"/api/wallet/{wid}/plan", {"goal": "pay Acme $1"}).status_code for _ in range(3)]
+        assert 429 in codes
+    finally:
+        a.client.close()
+        a.service.close()
+def test_an_unexpected_error_is_a_plain_500(tmp_path, monkeypatch):
+    a = App(tmp_path)
+    try:
+        a.login()
+        wid = a.post("/api/wallet").json()["wallet_id"]
+        monkeypatch.setattr(a.service, "items", lambda w: (_ for _ in ()).throw(RuntimeError("secret detail /home/x")))
+        c = TestClient(a.app, base_url=ORIGIN, raise_server_exceptions=False)
+        c.cookies.update(a.client.cookies)
+        r = c.get(f"/api/wallet/{wid}/items")
+        assert r.status_code == 500 and r.json() == {"error": "internal", "message": "something went wrong on the server"} and "secret" not in r.text
+    finally:
+        a.client.close()
+        a.service.close()
+def test_make_app_refuses_wildcard_origins_and_logs_the_host_probe(tmp_path, monkeypatch, caplog):
+    import logging
+    from apps.second_chance import server
+    monkeypatch.setenv("SC_BASE_DIR", str(tmp_path / "x"))
+    monkeypatch.setenv("SC_ALLOWED_ORIGINS", "*")
+    with pytest.raises(ValueError):
+        server.make_app()
+    monkeypatch.setenv("SC_ALLOWED_ORIGINS", "http://127.0.0.1:8001")
+    log = logging.getLogger("second_chance")
+    log.addHandler(caplog.handler)
+    try:
+        app = server.make_app()
+    finally:
+        log.removeHandler(caplog.handler)
+    app.state.service.close()
+    assert any("host probe" in r.getMessage() for r in caplog.records)
+def test_the_provider_view_is_readable_over_http(app, wid):
+    ref = staged(app, wid)
+    v = app.client.get(f"/api/wallet/{wid}/provider").json()
+    assert v["provider"] == "Simulated provider" and v["authorizations"][0]["ref"] == ref and v["authorizations"][0]["state"] == "authorized"
+
+def test_the_default_limits_leave_room_for_a_page_that_polls_and_runs_the_whole_attack_lab_and_still_stop_a_flood(app):
+    n = len(app.client.get("/api/attacks").json()["attacks"])
+    codes = [app.post(f"/api/attacks/{i % n}").status_code for i in range(n)]
+    gets = [app.client.get("/api/info").status_code for _ in range(120)]
+    assert set(codes) == {200} and set(gets) == {200}
+    flood = [app.client.get("/health").status_code for _ in range(600)]
+    assert 429 in flood

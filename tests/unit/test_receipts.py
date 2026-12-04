@@ -407,3 +407,18 @@ def test_a_receipt_moved_to_another_position_is_caught_by_the_n_check_alone():
     b = ReceiptWriter.seal(sample(a["hash"], 5), SK)                  # chains correctly from `a` and is validly signed, but says it is number 5
     result = V.verify_chain([a, b], PK)
     assert not result.ok and result.first_bad == 1 and "receipt number" in result.reason
+# --- staged payments (Second Chance) use the staged-commit end states ------------------------------------------------------------------
+@pytest.mark.parametrize("status", ["committed", "cancelled", "expired", "refunded"])
+def test_the_verifier_accepts_the_end_states_of_a_staged_payment(status, tmp_path):
+    chain = [ReceiptWriter.seal(sample(GENESIS, 0, status=status), SK)]
+    path = tmp_path / "r.jsonl"
+    path.write_text("\n".join(json.dumps(r) for r in chain) + "\n")
+    p = subprocess.run([sys.executable, VERIFIER, str(path), "--public-key", PK.hex()], capture_output=True, text=True, timeout=30)
+    assert p.returncode == 0, p.stdout
+@pytest.mark.parametrize("status", ["bogus", "COMMITTED", "pending", "", "applied "])
+def test_the_verifier_still_refuses_a_status_that_is_not_one_of_the_known_end_states(status, tmp_path):
+    chain = [ReceiptWriter.seal(sample(GENESIS, 0, status=status), SK)]
+    path = tmp_path / "r.jsonl"
+    path.write_text("\n".join(json.dumps(r) for r in chain) + "\n")
+    p = subprocess.run([sys.executable, VERIFIER, str(path), "--public-key", PK.hex()], capture_output=True, text=True, timeout=30)
+    assert p.returncode == 1 and "unknown status" in p.stdout

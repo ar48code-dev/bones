@@ -28,13 +28,14 @@ const waitFor = async (what, expression, ms = 30000) => {
   while (Date.now() < end) { if (await js(expression)) return; await sleep(100); }
   throw new Error("timed out waiting for: " + what + " | page says: " + (await js("document.getElementById('status').textContent + ' || ' + document.getElementById('refusal').textContent")));
 };
-const click = (id) => js(`document.getElementById(${JSON.stringify(id)}).click(), true`);
+const idle = () => waitFor("the page to finish its last request", "!document.body.hasAttribute('aria-busy')");
+const click = async (id) => { await idle(); return js(`document.getElementById(${JSON.stringify(id)}).click(), true`); };
 const shot = async (name) => { if (!shots) return; const r = await send("Page.captureScreenshot", { format: "png" }); writeFileSync(`${shots}/${name}.png`, Buffer.from(r.data, "base64")); };
 const seen = {};
 
 await send("Page.enable"); await send("Runtime.enable"); await send("Log.enable");
 await send("Emulation.setDeviceMetricsOverride", { width: 1360, height: 1000, deviceScaleFactor: 1, mobile: false });
-await send("Page.navigate", { url: base + "/" });
+await send("Page.navigate", { url: base + "/?seed=714087926" });       // a fixed seed whose plan has more than 50 steps (checked in test_orbit_static.py), so the confirmation step is always exercised
 await waitFor("the welcome page", "document.readyState === 'complete' && !!document.getElementById('start')");
 seen.title = await js("document.title");
 seen.badge = await js("document.getElementById('sandbox-badge').textContent");
@@ -118,6 +119,8 @@ await shot("6-undone");
 const rules = new Set();
 for (let i = 0; i < 12; i++) {
   await click("evil-plan");
+  await sleep(30);
+  await idle();
   await waitFor("an answer", "!document.getElementById('refusal').hidden || !document.getElementById('plan').hidden");
   const text = await js("document.getElementById('refusal').hidden ? '' : document.getElementById('refusal').textContent");
   const m = text.match(/\bR\d+\.[a-z_]+/); if (m) rules.add(m[0]);
