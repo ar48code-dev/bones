@@ -60,7 +60,7 @@ def run_tests(workdir: str, targets: list[str], extra: list[str]) -> tuple[int, 
     global LAST_OUTPUT
     LAST_OUTPUT = out
     # an error raised by the runtime itself (bones.errors.*) is also a legitimate kill: the code under test misbehaved
-    markers = ("AssertionError", "DID NOT RAISE", "Failed: ", "assert ", "bones.errors.")      # "Failed: " is pytest.fail(), an explicit test failure
+    markers = ("AssertionError", "DID NOT RAISE", "Failed: ", "assert ", "bones.errors.", "bones.masking.MaskingError")      # "Failed: " is pytest.fail(), an explicit test failure
     # Hypothesis prints several distinct failures as a group with a leading "|", so the marker is matched anywhere in the line
     reason = next((line.strip() for line in out.splitlines() if any(m in line for m in markers) and not line.lstrip().startswith("def ")), "")
     # pytest exits 1 when tests fail; 2 or more means collection errors or an interrupted run, which is never a kill

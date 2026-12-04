@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Scorecard: results of real runs only</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Ccircle cx=%2716%27 cy=%2716%27 r=%2713%27 fill=%27none%27 stroke=%27%23ece6d6%27 stroke-width=%273%27/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/style.css">
+<script src="/scorecard.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to the content</a>
+<header class="top"><div class="wrap top-in"><a class="mark" href="/" aria-label="Back to the app"><span class="glyph" aria-hidden="true"></span>BONES</a><p class="badge-sim" id="sim-badge"><strong>Real runs only</strong> <span>Every number below was written by a command, a seed and a commit. None is typed in.</span></p></div></header>
+<main id="main" class="wrap" tabindex="-1">
+  <p id="status" class="sr-status" role="status" aria-live="polite"></p>
+  <p class="eyebrow">Proof, with its limits beside it</p>
+  <h1 id="h">Scorecard</h1>
+  <p id="error" class="refusal" role="alert" hidden></p>
+  <section id="body" hidden>
+    <section class="panel" aria-labelledby="run-h"><h2 id="run-h">The randomized proof run</h2><dl class="kv" id="run"></dl>
+      <table class="ledger" aria-describedby="run-h"><thead><tr><th scope="col">Check</th><th scope="col">Scope mode</th><th scope="col">Trials</th><th scope="col">Passed</th><th scope="col">Failed</th><th scope="col">Skipped</th></tr></thead><tbody id="checks"></tbody></table>
+      <p id="totals"></p><p id="crash-label" class="muted"></p><ul id="failures" class="failures" aria-label="Failures"></ul><ul id="limits" class="lines"></ul></section>
+    <section class="panel" aria-labelledby="mut-h"><h2 id="mut-h">Planted bugs (mutation testing)</h2><dl class="kv" id="mut-run"></dl><p id="mut-total"></p>
+      <table class="ledger" aria-describedby="mut-h"><thead><tr><th scope="col">Id</th><th scope="col">Planted bug</th><th scope="col">Result</th><th scope="col">The proof run also sees it</th></tr></thead><tbody id="mutants"></tbody></table>
+      <p id="survivors"></p><p class="muted" id="mut-note"></p></section>
+    <section class="panel" aria-labelledby="out-h"><h2 id="out-h">Outside the guarantee</h2><p class="muted">From section 10 of the contract. A clean scorecard says nothing about these.</p><ul id="outside" class="lines"></ul></section>
+    <p><a href="/">Back to the app, where you can run your own proof</a></p>
+  </section>
+</main>
+<footer class="foot wrap"><p>Source files: <code>docs/scorecard.json</code> (make fuzz), <code>docs/mutants.json</code> (make mutants), <code>docs/CONTRACT.md</code> section 10.</p></footer>
+</body>
+</html>

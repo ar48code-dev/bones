@@ -29,7 +29,7 @@ from typing import Any, Iterable, Mapping, Optional, Protocol, Sequence, Tuple
 from .actions import MAX_ACTIONS, MAX_TEXT_LEN
 from .errors import Rejected
 from .fsstate import Snapshot, rel_of
-from .masking import Consent, mask, merge_counts
+from .masking import Consent, MaskingError, mask, merge_counts
 
 MAX_PLAN_BYTES = 1024 * 1024
 MAX_GOAL_LEN = MAX_TEXT_LEN
@@ -201,7 +201,10 @@ def run_planner(planner: Any, goal: Any, listing: Iterable[ListingEntry], consen
     real = tuple(listing)
     shown_goal, shown, extra, table = goal, real, {}, {}
     if getattr(planner, "uses_model", True) is not False:
-        prepared = prepare_for_model(goal, real, consent if getattr(planner, "accepts_contents", False) is True else None, read)
+        try:
+            prepared = prepare_for_model(goal, real, consent if getattr(planner, "accepts_contents", False) is True else None, read)
+        except MaskingError:
+            raise Rejected("R19.cannot_mask", "the text could not be made safe to show a model, so nothing was sent") from None
         shown_goal, shown = prepared.goal, prepared.listing
         table = _unmask_table(real, shown)
         if prepared.contents:

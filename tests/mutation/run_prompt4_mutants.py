@@ -92,7 +92,9 @@ MUTANTS: dict[str, tuple] = {
     "C17 masking: a placeholder contains a digit": (MK, '"card": "[CARD]"', '"card": "[CARD1]"', KT, 1),
     "C18 masking: a consent may name a folder-escaping path": (MK, 'or ".." in p.split("/"):', ":", KT, 1),
     "C20 masking: only the first round of passes runs and the result is returned as it is": (MK, "        if not counts:\n            return Masked(text, total)\n        total = merge_counts(total, counts)\n", "        total = merge_counts(total, counts)\n        return Masked(text, total)\n", KT, 1),
-    "C21 masking: a text that has not settled is returned instead of refused": (MK, '    raise ValueError(f"masking did not settle after {MAX_ROUNDS} rounds")', "    return Masked(text, total)", KT, 1),
+    "C21 masking: a text that has not settled is returned instead of refused": (MK, '    raise MaskingError(f"masking did not settle after {MAX_ROUNDS} rounds")', "    return Masked(text, total)", KT, 1),
+    "C22 masking: the key shape with a distinctive prefix needs a look-behind again (back-to-back keys settle one per round)": (MK, '    r"AKIA[0-9A-Z]{16}",', '    _B + r"AKIA[0-9A-Z]{16}",', KT, 1),
+    "C23 masking: a text that cannot be masked is not turned into a named refusal": (PL, "        except MaskingError:\n", "        except ZeroDivisionError:\n", KT, 1),
 }
 
 

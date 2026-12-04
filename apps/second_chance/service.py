@@ -37,7 +37,7 @@ from bones.timeline import BlockedLog, build_timeline
 from bones.version import RUNTIME_VERSION
 
 from . import rules
-from .planner import EVIL_PAYMENTS, EvilPaymentPlanner, PaymentIntentPlanner
+from .planner import EVIL_PAYMENTS, EvilPaymentPlanner, PaymentIntentPlanner, StaticPaymentPlanner
 from .providers.simulated import KINDS, OPS, ProviderError, ProviderTimeout, SimulatedProvider
 
 S = 10**9
@@ -336,6 +336,19 @@ class SecondChanceService:
                     row["unconfirmed"] = False
         return rows
 
+    @staticmethod
+    def _unstaged(records: Any) -> dict[str, int]:
+        """Authorizations whose stage call was not confirmed and not yet adopted: key -> amount. The provider may hold them, so they count as spent
+        (the worst case) and they are part of the ledger state an approval is bound to."""
+        open_keys: dict[str, int] = {}
+        for r in records:
+            d = r.data if isinstance(r.data, dict) else {}
+            if r.kind == "pay_unknown" and d.get("op") == "stage" and type(d.get("amount")) is int:
+                open_keys[d["key"]] = d["amount"]
+            elif r.kind == "pay_staged":
+                open_keys.pop(d.get("key"), None)
+        return open_keys
+
     def ledger(self, wallet_id: str) -> dict[str, Any]:
         w = self._get(wallet_id)
         with w.lock:
@@ -344,11 +357,16 @@ class SecondChanceService:
                 "source": "derived from the journal only"}
 
     def _root(self, w: _Wallet) -> str:
-        rows = sorted(self._rows(self._records(w)).values(), key=lambda r: r["ref"])
-        return hashlib.sha256(b"second-chance-ledger-v1\n" + _canon([[r["ref"], r["state"], r["captured"], r["refunded"], r["unconfirmed"]] for r in rows])).hexdigest()
+        records = self._records(w)
+        rows = sorted(self._rows(records).values(), key=lambda r: r["ref"])
+        body = [[r["ref"], r["state"], r["captured"], r["refunded"], r["unconfirmed"]] for r in rows]
+        unstaged = sorted(self._unstaged(records).items())
+        return hashlib.sha256(b"second-chance-ledger-v1\n" + _canon(body + [["unstaged", k, v] for k, v in unstaged])).hexdigest()
 
     def _spent(self, w: _Wallet) -> int:
-        return sum(r["amount"] if r["state"] == "authorized" else r["captured"] if r["state"] in ("captured", "refunded") else 0 for r in self._rows(self._records(w)).values())
+        records = self._records(w)
+        staged = sum(r["amount"] if r["state"] == "authorized" else r["captured"] if r["state"] in ("captured", "refunded") else 0 for r in self._rows(records).values())
+        return staged + sum(self._unstaged(records).values())
 
     def parity(self, wallet_id: str) -> dict[str, Any]:
         """B12: the ledger the journal gives, against what the provider reports. 'unreconciled' = the app has not yet learned the outcome of a call that
@@ -408,10 +426,19 @@ class SecondChanceService:
         if planner not in PLANNERS:
             raise SCError("bad_request", f"planner must be one of {PLANNERS}")
         w = self._get(wallet_id)
+        chosen: Any = EvilPaymentPlanner(seed=int(self.cfg.ids(), 16) % 2**32) if planner == "evil" else PaymentIntentPlanner()
+        return self._propose_with(w, chosen, goal)
+
+    def propose_plan(self, wallet_id: str, plan: Any, goal: str = "my own plan") -> dict[str, Any]:
+        """A plan the person wrote as JSON, through the same gate, schema, signed policy and approval as any planner's."""
+        if not isinstance(plan, Mapping):
+            raise SCError("bad_request", "plan must be a JSON object")
+        return self._propose_with(self._get(wallet_id), StaticPaymentPlanner(plan), goal)
+
+    def _propose_with(self, w: _Wallet, chosen: Any, goal: Any) -> dict[str, Any]:
         with w.lock:
             if len(w.plans) >= self.cfg.max_plans_per_wallet:
                 raise SCError("plan_limit", "this wallet holds too many unapproved plans; approve or start a new wallet", 429)
-            chosen: Any = EvilPaymentPlanner(seed=int(self.cfg.ids(), 16) % 2**32) if planner == "evil" else PaymentIntentPlanner()
             text = goal if isinstance(goal, str) else ""
             try:
                 plan = run_planner(chosen, goal, ()).plan
@@ -486,7 +513,7 @@ class SecondChanceService:
         except ProviderError as exc:
             item.status, item.intent, item.note, item.unknown_at = "unconfirmed", "stage", str(exc), self.cfg.clock()
             w.items[f"key:{key}"] = item
-            self._log(w, "pay_unknown", {"op": "stage", "key": key, "plan_id": plan_id, "index": index, "why": str(exc)[:200]})
+            self._log(w, "pay_unknown", {"op": "stage", "key": key, "plan_id": plan_id, "index": index, "amount": action["amount"], "currency": action["currency"], "why": str(exc)[:200]})
             return item
         self._record_staged(w, item, ref, expires_at)
         return item
@@ -514,7 +541,8 @@ class SecondChanceService:
             ref, expires_at = w.sc.stage(item.payload, item.key)
         except ProviderError as exc:
             item.note = str(exc)
-            self._log(w, "pay_unknown", {"op": "stage", "key": item.key, "plan_id": item.plan_id, "index": item.index, "why": str(exc)[:200]})
+            self._log(w, "pay_unknown", {"op": "stage", "key": item.key, "plan_id": item.plan_id, "index": item.index, "amount": item.payload["amount"], "currency": item.payload["currency"],
+                                         "why": str(exc)[:200]})
             return {"ok": False, "item": self._view(w, item)}
         self._log(w, "pay_reconciled", {"op": "stage", "key": item.key, "provider_said": "authorized"})
         self._record_staged(w, item, ref, expires_at)

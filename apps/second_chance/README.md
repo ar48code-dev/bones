@@ -24,6 +24,8 @@ or `python -m uvicorn apps.second_chance.server:make_app --factory --port 8001`.
 
 The page also shows the timeline, the journal's hash chain, the signed receipts (downloadable), a table that compares **what the journal says with what the provider says** for every payment, **Break the provider** (make the next capture, cancel, authorize or refund time out, fail or arrive twice), and **the evil planner** with an attack lab.
 
+**Break it yourself.** **Write your own plan** (JSON; the schema, the signed policy and the gate still apply and name the rule that refuses it), **Chaos** (a bounded run: the runtime's staged-commit check and random payment lives on the simulated provider; live counters; every failure listed with a key that **Replay** runs alone) and `/scorecard.html` (the real proof and planted-bug results with their command, seed and commit, and what is outside the guarantee; numbers only from `docs/scorecard.json` and `docs/mutants.json`).
+
 ## The rules that make it safe
 - **Closed plan schema.** One operation, `authorize_payment`, with exactly payee, amount in whole minor units, currency, hold seconds and memo. Anything else is refused by a named rule: `R1.*` for the shape, `R10.hard_gate` for things that must never be expressible (change the policy, skip the window, raise a limit, add a payee, wire money, shell).
 - **Signed policy** (`bones.policy`, Ed25519). Payee allow-list, currencies, per-payment and daily limits, payments per plan, window length. Checked on every plan with a fixed order of rules `B2.*`. A policy file edited by hand fails its signature and **nothing** is allowed. Only the person can change the policy (an approval route); a planner cannot.

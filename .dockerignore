@@ -6,7 +6,7 @@
 .hypothesis
 _reference
 tests
-docs
+docs/*
 mcp
 scripts
 .kiro
@@ -15,3 +15,6 @@ scripts
 .env
 .env.*
 *.key
+!docs/scorecard.json
+!docs/mutants.json
+!docs/CONTRACT.md

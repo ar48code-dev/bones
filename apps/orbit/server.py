@@ -26,13 +26,21 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 from bones.access import AccessControl
+from bones.chaos import ChaosError, chaos_events, replay
 from bones.clock import system_clock
+from bones.fuzz import run_trial
+from bones.scope import kernel_mode_available
+from bones.scorecard import ScorecardError, load as load_scorecard
 
 from .limits import RateLimiter
 from .service import MODE, OrbitConfig, OrbitError, OrbitService
 
 LOG = logging.getLogger("orbit")
 STATIC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
+DOCS = os.environ.get("ORBIT_DOCS_DIR") or os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "docs")
+CHAOS_KINDS = ("clean", "crash", "conflict", "escape", "tamper")
+CHAOS_DEFAULTS = {"trials": 10, "time_cap_seconds": 25}
+CHAOS_SLOTS = 2
 CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; "
        "base-uri 'none'; form-action 'self'; object-src 'none'")
 PLANNER_NOTE = ("Rule-based keyword planner (not a language model). It organizes the top level of a folder by file type or by month and refuses "
@@ -49,7 +57,7 @@ def _error(status: int, code: str, message: str = "") -> JSONResponse:
 def create_app(service: OrbitService, *, allowed_origins: list[str], agent_token: str, clock: Callable[[], int] = system_clock,
                access: AccessControl | None = None, limiter: RateLimiter | None = None, heavy_limiter: RateLimiter | None = None,
                max_body: int = 64 * 1024, trust_proxy: bool = False, secure_cookies: bool = False, cleanup_interval: float = 0.0,
-               static_dir: str | None = STATIC) -> FastAPI:
+               static_dir: str | None = STATIC, docs_dir: str | None = None) -> FastAPI:
     access = access or AccessControl(agent_token, allowed_origins, clock=clock, secure_cookies=secure_cookies)
     limiter = limiter or RateLimiter(per_minute=600, burst=120, clock=clock)
     heavy_limiter = heavy_limiter or RateLimiter(per_minute=180, burst=100, clock=clock)         # room for one 'run all attacks' (66 calls) at once
@@ -77,6 +85,8 @@ def create_app(service: OrbitService, *, allowed_origins: list[str], agent_token
     app = FastAPI(title="ORBIT (hosted sandbox)", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan_factory())
     app.state.access = access
     app.state.service = service
+    app.state.chaos_slots = threading.BoundedSemaphore(CHAOS_SLOTS)
+    docs = docs_dir or DOCS
 
     # --- middleware: the one registered LAST is the outermost, so the headers are added to every answer, including 429 and 413 -----------
     @app.middleware("http")
@@ -84,7 +94,7 @@ def create_app(service: OrbitService, *, allowed_origins: list[str], agent_token
         host = request.client.host if request.client else "unknown"
         if trust_proxy and request.headers.get("x-forwarded-for"):
             host = request.headers["x-forwarded-for"].split(",")[-1].strip() or host      # the LAST hop is the one our own proxy added
-        heavy = request.method == "POST" and request.url.path.startswith(("/api/sandbox", "/api/attacks"))
+        heavy = request.method == "POST" and request.url.path.startswith(("/api/sandbox", "/api/attacks", "/api/chaos"))
         for lim in ((limiter, heavy_limiter) if heavy else (limiter,)):
             ok, wait = lim.allow(host)
             if not ok:
@@ -191,6 +201,16 @@ def create_app(service: OrbitService, *, allowed_origins: list[str], agent_token
             yield "event: end\ndata: {}\n\n"
         return StreamingResponse(stream(), media_type="text/event-stream")
 
+    @app.get("/api/scorecard")
+    async def scorecard(request: Request):
+        denied = authorize(request, "read")
+        if denied:
+            return denied
+        try:
+            return await run_in_threadpool(load_scorecard, docs)
+        except ScorecardError as exc:
+            return _error(404, "no_scorecard", str(exc))
+
     @app.get("/api/attacks")
     async def attacks(request: Request):
         return authorize(request, "read") or {"attacks": service.attack_list()}
@@ -222,6 +242,62 @@ def create_app(service: OrbitService, *, allowed_origins: list[str], agent_token
             return denied
         body = await body_of(request)
         return await run_in_threadpool(service.edit, sandbox_id, plan_id, body.get("remove"), body.get("order"))
+
+    @app.post("/api/sandbox/{sandbox_id}/plan-json")
+    async def plan_json(request: Request, sandbox_id: str):
+        denied = authorize(request, "propose")
+        if denied:
+            return denied
+        body = await body_of(request)
+        if not isinstance(body.get("plan"), dict):
+            raise OrbitError("bad_request", "plan must be a JSON object")
+        goal = body.get("goal") if isinstance(body.get("goal"), str) and body.get("goal") else "my own plan"
+        return await run_in_threadpool(service.propose_plan, sandbox_id, body["plan"], goal)
+
+    def modes_for(kind: str) -> list[str]:
+        return ["fdwalk", "kernel"] if kernel_mode_available() else ["fdwalk"]
+
+    @app.post("/api/chaos")
+    async def chaos(request: Request):
+        """A bounded randomized proof on the real engine in temporary folders, streamed as server-sent events. Failures are listed with their key and never hidden."""
+        denied = authorize(request, "propose")
+        if denied:
+            return denied
+        body = await body_of(request)
+        slots = app.state.chaos_slots
+        if not slots.acquire(blocking=False):
+            return _error(429, "busy", "other proof runs are going on; try again in a moment")
+        try:
+            events = chaos_events(trials=body.get("trials", CHAOS_DEFAULTS["trials"]), seed=body.get("seed", secrets.randbelow(2**31)),
+                                  kinds=body.get("kinds", list(CHAOS_KINDS)), modes_for=modes_for,
+                                  time_cap_seconds=body.get("time_cap_seconds", CHAOS_DEFAULTS["time_cap_seconds"]), run=run_trial, allowed_kinds=CHAOS_KINDS)
+            first = next(events)
+        except ChaosError as exc:
+            slots.release()
+            raise OrbitError("bad_request", str(exc)) from None
+        except BaseException:
+            slots.release()
+            raise
+
+        def stream():
+            try:
+                yield f"data: {json.dumps(first)}\n\n"
+                for event in events:
+                    yield f"data: {json.dumps(event)}\n\n"
+            finally:
+                slots.release()
+        return StreamingResponse(stream(), media_type="text/event-stream")
+
+    @app.post("/api/chaos/replay")
+    async def chaos_replay(request: Request):
+        denied = authorize(request, "propose")
+        if denied:
+            return denied
+        body = await body_of(request)
+        try:
+            return await run_in_threadpool(lambda: replay(body.get("key"), run=run_trial, allowed_kinds=CHAOS_KINDS, modes=("fdwalk", "kernel")))
+        except ChaosError as exc:
+            raise OrbitError("bad_request", str(exc)) from None
 
     @app.post("/api/attacks/{index}")
     async def attack(request: Request, index: str):

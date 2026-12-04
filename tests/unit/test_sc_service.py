@@ -397,6 +397,29 @@ def test_an_unconfirmed_authorization_that_is_only_checked_after_it_ended_is_rec
     assert i["status"] == "expired" and env.service.provider_capture_count(wid, i["ref"]) == 0
     k = kinds(env, wid)
     assert k.index("pay_unknown") < k.index("pay_reconciled") < k.index("pay_staged") < k.index("pay_expired")
+def test_an_unconfirmed_authorization_still_counts_against_the_daily_limit_and_cannot_be_walked_around(env, wid):
+    """Found by the payments chaos check (seed 1598994213, trial 0): a stage call timed out after the provider authorized, the journal had no reference
+    yet, so the amount counted as zero. More payments were approved, then the reconcile adopted the first one and the daily limit was passed."""
+    env.service.set_policy(wid, limits={"per_payment_minor": 20000, "daily_minor": 30000})
+    env.service.chaos(wid, "stage", "timeout_after")
+    first = env.service.propose(wid, "pay Acme $190 for a")
+    assert env.service.approve(wid, first["plan_id"])["ok"] is False                       # the provider holds $190.00, the answer was lost
+    assert env.service.wallet_info(wid)["spent_today"] == 19000
+    second = env.service.propose(wid, "pay Acme $190 for b")
+    assert second["ok"] is False and second["refusal"]["rule"] == "B2.over_daily_limit"
+    env.service.reconcile_stage(wid, first["plan_id"], 0)
+    assert env.service.wallet_info(wid)["spent_today"] == 19000                              # adopted: counted once, not twice
+
+
+def test_a_plan_previewed_before_an_unconfirmed_authorization_cannot_be_approved_afterwards(env, wid):
+    a = env.service.propose(wid, "pay Acme $40 for a")
+    b = env.service.propose(wid, "pay Acme $50 for b")
+    env.service.chaos(wid, "stage", "timeout_after")
+    assert env.service.approve(wid, a["plan_id"])["ok"] is False
+    out = env.service.approve(wid, b["plan_id"])
+    assert out["ok"] is False and out["refusal"]["rule"] == "R27.state_changed"
+
+
 def test_chaos_is_limited_and_validated(env, wid):
     for bad in (("nope", "error"), ("commit", "nope"), ("commit", "error", 0), ("commit", "error", 11), ("commit", "error", True)):
         with pytest.raises(SCError) as x:

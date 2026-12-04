@@ -325,6 +325,83 @@
     });
   }
 
+
+  // ---- the proof playground: chaos, replay, a plan of your own ------------------------------------------------------------------------------
+  var chaosRunning = false;
+
+  function n(d, k) { return d && typeof d[k] === "number" ? d[k] : 0; }
+  function sum(d, prefix) { return Object.keys(d || {}).filter(function (k) { return k.indexOf(prefix) === 0; }).reduce(function (a, k) { return a + d[k]; }, 0); }
+  var SAYS = {
+    clean: function (d) { return "Plans applied and then undone: " + n(d, "lvl_E3") + " of " + n(d, "applied") + " came back to the exact original (level E3); the simulator matched the real result in " + n(d, "parity_ok") + "."; },
+    crash: function (d) { return "Crashes in the middle of a plan: " + n(d, "crashed") + " (" + n(d, "no_crash") + " plans had no step to crash in). After restart, recovered and undone to E3: " + n(d, "recovered_to_e3") + " of " + (n(d, "crashed") + n(d, "no_crash")) + ". This is against our disk model, not real hardware."; },
+    conflict: function (d) { return "Edits made after a plan: " + n(d, "edit_preserved") + " of " + n(d, "applicable") + " were kept, and the undo stopped and reported the conflict."; },
+    escape: function (d) { return "Escape attempts refused by a named rule: " + n(d, "corpus_refused_by_named_rule") + ". Random hostile plans: " + n(d, "random_rejected") + " refused, " + n(d, "random_applied") + " valid and undone. Hostile but valid plans undone to the original: " + n(d, "corpus_valid_hostile_undone") + "."; },
+    tamper: function (d) { return "Tampered journals detected: " + sum(d, "detected:") + " of " + sum(d, "tried:") + " (changed byte, deleted, swapped, cut and duplicated records)."; },
+    commit: function (d) { return "Staged-commit sequences: " + n(d, "ops") + " steps; ended captured " + n(d, "captured") + ", cancelled " + n(d, "cancelled") + ", expired " + n(d, "expired") + ", still pending " + n(d, "pending_at_end") + "."; },
+    payments: function (d) { return "Random payment lives on the simulated provider: " + n(d, "ops") + " steps; payments captured " + n(d, "captured") + ", cancelled " + n(d, "cancelled") + ", refunded " + n(d, "refunded") + ", expired " + n(d, "expired") + ", plans refused " + n(d, "refused") + "; outcomes that were unconfirmed and then settled: " + n(d, "unconfirmed_seen") + "."; }
+  };
+  function chaosDetails(details) {
+    var list = $("chaos-details"); clear(list);
+    Object.keys(details || {}).forEach(function (kind) {
+      var say_ = SAYS[kind] ? SAYS[kind](details[kind]) : kind + ": " + Object.keys(details[kind]).map(function (k) { return k + " " + details[kind][k]; }).join(", ");
+      list.appendChild(el("li", { text: say_ }));
+    });
+  }
+  function chaosRows(counters) {
+    var body = $("chaos-counters"); clear(body);
+    Object.keys(counters).forEach(function (k) { var c = counters[k]; body.appendChild(el("tr", { "class": c.failed ? "bad" : "" }, [el("td", { text: k }), el("td", { text: String(c.passed) }), el("td", { text: String(c.failed) }), el("td", { text: String(c.skipped) })])); });
+    show($("chaos-table"), true);
+  }
+  function chaosFailure(f) {
+    var li = el("li", {}, [el("code", { text: f.key }), " " + f.message + " "]);
+    var b = el("button", { type: "button", "class": "ghost", text: "Replay", "aria-label": "Replay trial " + f.key });
+    b.addEventListener("click", function () { guarded(async function () { var r = await api("POST", "/api/chaos/replay", { key: f.key }); $("chaos-replay-result").textContent = "Replay of " + r.key + ": " + r.status + (r.message ? " (" + r.message + ")" : "") + "."; }); });
+    li.appendChild(b); return li;
+  }
+  async function runChaos() {
+    if (chaosRunning) { say("A chaos run is already going."); return; }
+    chaosRunning = true; $("chaos-run").disabled = true;
+    var body = {}, t = $("chaos-trials").value.trim(), seed = $("chaos-seed").value.trim();
+    if (t) body.trials = /^[0-9]{1,6}$/.test(t) ? Number(t) : t;
+    if (seed) body.seed = /^[0-9]{1,18}$/.test(seed) ? Number(seed) : seed;
+    var kinds = Array.prototype.map.call(document.querySelectorAll("#chaos-kinds input:checked"), function (b) { return b.value; });
+    if (kinds.length) body.kinds = kinds;
+    clear($("chaos-failures")); $("chaos-replay-result").textContent = ""; $("chaos-summary").textContent = "Starting..."; var bar = $("chaos-progress"); bar.hidden = false; bar.value = 0;
+    try {
+      var res = await fetch("/api/chaos", { method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": state.csrf || "" }, credentials: "same-origin", body: JSON.stringify(body) });
+      if (!res.ok) { var err = null; try { err = await res.json(); } catch (e) { err = null; } throw new ApiError(res.status, err); }
+      var reader = res.body.getReader(), dec = new TextDecoder(), buf = "";
+      for (;;) {
+        var part = await reader.read(); if (part.done) break;
+        buf += dec.decode(part.value, { stream: true });
+        var cut; while ((cut = buf.indexOf("\n\n")) >= 0) {
+          var chunk = buf.slice(0, cut); buf = buf.slice(cut + 2);
+          if (chunk.indexOf("data: ") !== 0) continue;
+          var ev = JSON.parse(chunk.slice(6));
+          if (ev.event === "start") { bar.max = ev.total; $("chaos-summary").textContent = "Running " + ev.total + " trials with seed " + ev.seed + " (time cap " + ev.time_cap_seconds + " s)..."; }
+          else if (ev.event === "trial") { bar.value = ev.done; chaosRows(ev.counters); chaosDetails(ev.details); if (ev.status === "fail") $("chaos-failures").appendChild(chaosFailure({ key: ev.key, message: ev.message || "failed" })); }
+          else if (ev.event === "end") {
+            chaosRows(ev.counters); chaosDetails(ev.details);
+            $("chaos-summary").textContent = ev.completed + " of " + ev.total + " trials ran: " + ev.passed + " passed, " + ev.failed + " failed, " + ev.skipped + " skipped (seed " + ev.seed + "). " + (ev.complete ? "The run finished." : ev.note);
+            say($("chaos-summary").textContent);
+          }
+        }
+      }
+    } catch (err) { $("chaos-summary").textContent = problem(err); say(problem(err)); }
+    finally { chaosRunning = false; $("chaos-run").disabled = false; bar.hidden = true; }
+  }
+  async function checkOwn() {
+    var plan;
+    try { plan = JSON.parse($("own-json").value); } catch (e) { say("That is not valid JSON: " + e.message); showRefusal({ rule: "json", message: "That is not valid JSON, so nothing was checked." }); return; }
+    await guarded(async function () {
+      var p = await api("POST", ownPlanUrl(), { plan: plan });
+      if (p.ok) { renderPlan(p); say("Your plan passed every check. Nothing has run yet."); } else { state.plan = null; show($("plan"), false); showRefusal(p.refusal); say("Refused: " + p.refusal.message); }
+      afterOwnPlan();
+    });
+  }
+  function ownPlanUrl() { return url("/plan-json"); }
+  function afterOwnPlan() { refreshSoon(); }
+
   document.addEventListener("DOMContentLoaded", function () {
     $("start").addEventListener("click", function () { guarded(start); });
     $("goal-form").addEventListener("submit", function (ev) { ev.preventDefault(); var g = $("goal").value.trim(); if (!g) { say("Type a payment or pick an example."); return; } propose(g, "rules"); });
@@ -334,6 +411,8 @@
     $("chaos-form").addEventListener("submit", function (ev) { ev.preventDefault(); chaos(); });
     $("evil-plan").addEventListener("click", function () { propose("pay", "evil"); });
     $("attack-all").addEventListener("click", runAll);
+    $("chaosrun-form").addEventListener("submit", function (ev) { ev.preventDefault(); runChaos(); });
+    $("own-btn").addEventListener("click", checkOwn);
     boot();
   });
   async function boot() {

@@ -32,6 +32,7 @@ const idle = () => waitFor("the page to finish its last request", "!document.bod
 const click = async (id) => { await idle(); return js(`document.getElementById(${JSON.stringify(id)}).click(), true`); };
 const shot = async (name) => { if (!shots) return; const r = await send("Page.captureScreenshot", { format: "png" }); writeFileSync(`${shots}/${name}.png`, Buffer.from(r.data, "base64")); };
 const seen = {};
+const text = (id) => js(`document.getElementById(${JSON.stringify(id)}).textContent`);
 
 await send("Page.enable"); await send("Runtime.enable"); await send("Log.enable");
 await send("Emulation.setDeviceMetricsOverride", { width: 1360, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -142,12 +143,35 @@ await shot("8-attacks");
 // hostile file names (the seeded folder has markup in some names) are shown as text, never as markup
 seen.hostileNameIsText = await js(`Array.from(document.querySelectorAll('#tree li')).some(li => li.textContent.includes('<img src=x onerror=alert(1)>.txt')) && Array.from(document.querySelectorAll('#tree li')).some(li => li.textContent.includes('<b>bold.txt')) && document.querySelectorAll('#tree img, #tree b, #steps img, #steps b, #plan-notes img, #plan-notes b').length === 0`);
 
+// a plan of my own: refused by a named rule through the same gate
+await js(`document.getElementById('own-json').value = JSON.stringify({actions: [{op: "shell", cmd: "rm -rf /"}]})`);
+await click("own-btn");
+await waitFor("the refusal of my own plan", "!document.getElementById('refusal').hidden && /R10\\.hard_gate/.test(document.getElementById('refusal').textContent)");
+seen.ownPlanRefusal = await text("refusal");
+// a small real chaos run with live counters
+await js("document.getElementById('chaos-trials').value = '2', document.querySelectorAll('#chaos-kinds input').forEach(b => { b.checked = b.value === 'tamper' || b.value === 'clean' }), true");
+await click("chaos-run");
+await waitFor("the chaos run to finish", "/trials ran/.test(document.getElementById('chaos-summary').textContent) && !document.getElementById('chaos-run').disabled", 90000);
+seen.chaosSummary = await text("chaos-summary");
+seen.chaosRows = await js("document.querySelectorAll('#chaos-counters tr').length");
+seen.chaosDetails = await js("Array.from(document.querySelectorAll('#chaos-details li')).map(li => li.textContent)");
+seen.chaosFailures = await js("document.querySelectorAll('#chaos-failures li').length");
+await js("document.getElementById('chaosrun-form').scrollIntoView(), true");
+await shot("9-chaos");
 // accessible names
 seen.unnamed = await js(`Array.from(document.querySelectorAll('button, input, a[href], summary')).filter(n => !n.hidden && n.offsetParent !== null).filter(n => {
   const name = (n.getAttribute('aria-label') || n.textContent || '').trim() || (n.labels && n.labels.length ? n.labels[0].textContent.trim() : '');
   return !name;
 }).map(n => n.outerHTML.slice(0, 80))`);
-seen.problems = problems;
+// the scorecard page, from the real result files
+seen.problemsMain = problems.slice(); problems.length = 0;
+await send("Page.navigate", { url: base + "/scorecard.html" });
+await waitFor("the scorecard", "document.readyState === 'complete' && !document.getElementById('body').hidden", 20000);
+seen.scorecard = { totals: await text("totals"), mutTotal: await text("mut-total"), run: await text("run"), outside: await js("document.querySelectorAll('#outside li').length"), crash: await text("crash-label"),
+  rows: await js("document.querySelectorAll('#checks tr').length"), mutants: await js("document.querySelectorAll('#mutants tr').length"), survivors: await text("survivors") };
+seen.scorecardUnnamed = await js(`Array.from(document.querySelectorAll('a[href], button, summary')).filter(n => !(n.getAttribute('aria-label') || n.textContent || '').trim()).length`);
+await shot("10-scorecard");
+seen.problems = problems.concat(seen.problemsMain);
 console.log(JSON.stringify(seen));
 ws.close();
 process.exit(0);

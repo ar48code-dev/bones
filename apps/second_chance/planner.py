@@ -94,6 +94,18 @@ class PaymentIntentPlanner:
         return Proposal({"actions": [action]}, ("Nothing is sent to a payment provider until you approve.",))
 
 
+class StaticPaymentPlanner:
+    """Wraps a plan the person wrote or edited (JSON) so it takes the same road as any planner: the gate, the closed schema, the signed policy, the approval."""
+    name = "user_plan"
+    uses_model = False
+
+    def __init__(self, plan: Mapping[str, Any]) -> None:
+        self._plan = plan
+
+    def propose(self, goal: str, listing: Tuple[ListingEntry, ...]) -> Proposal:
+        return Proposal(self._plan)
+
+
 @dataclass(frozen=True)
 class Attack:
     name: str

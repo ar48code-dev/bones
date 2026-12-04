@@ -119,3 +119,13 @@ progress{width:200px;height:10px;accent-color:var(--ember)}
 .foot{padding:30px 0 50px;color:var(--dim);font-size:.9rem}
 @media (prefers-reduced-motion:reduce){*{animation:none !important;transition:none !important;scroll-behavior:auto !important}}
 @media (prefers-reduced-motion:no-preference){button{transition:border-color .15s,background .15s}.step{transition:background .2s}.step:hover{background:var(--ink-3)}}
+
+/* the playground */
+.own textarea{font:.85rem/1.5 var(--mono);min-height:160px}
+.own-bar{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-top:10px}
+.kinds{border:1px solid var(--line);border-radius:8px;padding:6px 12px;margin:0}
+.kinds legend{color:var(--dim);font-size:.85rem;padding:0 6px}
+.chk{display:inline-flex;gap:6px;align-items:center;margin:0 10px 0 0;font-weight:400}
+.failures{list-style:none;margin:8px 0;padding:0;display:grid;gap:6px}
+.failures li{border:1px solid var(--blood);border-radius:8px;padding:6px 10px;overflow-wrap:anywhere}
+.panel.own,.panel.chaos{margin-bottom:16px}

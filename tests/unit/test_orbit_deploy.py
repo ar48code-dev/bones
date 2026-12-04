@@ -10,7 +10,7 @@ def test_the_image_is_python_311_and_runs_as_a_non_root_user():
     assert re.search(r"^USER orbit$", DOCKER, re.M) and "--uid 1000" in DOCKER
 def test_only_the_runtime_and_the_app_are_copied_and_no_secret_or_key():
     copies = re.findall(r"^COPY (\S+) ", DOCKER, re.M)
-    assert set(copies) == {"requirements-app.txt", "bones", "apps/__init__.py", "apps/orbit"}
+    assert set(copies) == {"requirements-app.txt", "bones", "apps/__init__.py", "apps/orbit", "docs/scorecard.json"}
     for pattern in (".env", ".env.*", "*.key", ".git", "_reference", ".kiro"):
         assert pattern in IGNORE, pattern
     assert not re.search(r"(?i)(secret|token|password|api[_-]?key)\s*=\s*\S{8,}", DOCKER)
@@ -42,7 +42,7 @@ def test_the_modules_in_the_image_import_only_what_the_image_installs():
 SC = open(os.path.join(REPO, "Dockerfile.second_chance"), encoding="utf-8").read()
 def test_the_second_chance_image_is_python_311_non_root_and_copies_only_its_own_app():
     assert re.search(r"^FROM python:3\.11-slim$", SC, re.M) and re.search(r"^USER sc$", SC, re.M)
-    assert set(re.findall(r"^COPY (\S+) ", SC, re.M)) == {"requirements-app.txt", "bones", "apps/__init__.py", "apps/second_chance"}
+    assert set(re.findall(r"^COPY (\S+) ", SC, re.M)) == {"requirements-app.txt", "bones", "apps/__init__.py", "apps/second_chance", "docs/scorecard.json"}
     assert "apps/orbit" not in SC and "apps.second_chance.server:make_app --factory" in SC and "HEALTHCHECK" in SC and "SC_BASE_DIR=/data/second-chance" in SC
     assert not re.search(r"(?i)(secret|token|password|api[_-]?key)\s*=\s*\S{8,}", SC)
 def test_neither_app_imports_the_other_and_bones_imports_neither():
@@ -67,3 +67,10 @@ def test_second_chance_modules_import_only_what_its_image_installs():
                     mods = [a.name.split(".")[0] for a in node.names] if isinstance(node, ast.Import) else ([node.module.split(".")[0]] if isinstance(node, ast.ImportFrom) and node.level == 0 and node.module else [])
                     for m in mods:
                         assert m in stdlib or m in allowed, (name, m)
+
+def test_the_images_carry_exactly_the_result_files_and_the_contract_the_scorecard_page_reads_and_no_other_docs():
+    for text in (DOCKER, SC):
+        assert "COPY docs/scorecard.json docs/mutants.json docs/CONTRACT.md ./docs/" in text
+    assert "docs/*" in IGNORE and {"!docs/scorecard.json", "!docs/mutants.json", "!docs/CONTRACT.md"} <= set(IGNORE) and "docs" not in IGNORE
+    for name in ("scorecard.json", "mutants.json", "CONTRACT.md"):
+        assert os.path.isfile(os.path.join(REPO, "docs", name))

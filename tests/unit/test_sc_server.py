@@ -240,3 +240,70 @@ def test_the_default_limits_leave_room_for_a_page_that_polls_and_runs_the_whole_
     assert set(codes) == {200} and set(gets) == {200}
     flood = [app.client.get("/health").status_code for _ in range(600)]
     assert 429 in flood
+# --- the proof playground ---------------------------------------------------------------------------------------------------------------------
+def events_of(response):
+    return [json.loads(l[6:]) for l in response.text.splitlines() if l.startswith("data: ")]
+def test_chaos_streams_payment_lives_and_the_runtime_commit_check(app):
+    r = app.client.post("/api/chaos", json={"trials": 2, "seed": 9}, headers=app.h())
+    ev = events_of(r)
+    assert r.status_code == 200 and ev[0]["event"] == "start" and ev[0]["kinds"] == ["commit", "payments"] and ev[0]["total"] == 4
+    assert ev[-1]["event"] == "end" and ev[-1]["completed"] == 4 and ev[-1]["ok"] is True and ev[-1]["complete"] is True
+def test_chaos_defaults_and_limits(app):
+    with app.client.stream("POST", "/api/chaos", json={}, headers=app.h()) as r:
+        first = json.loads(next(l for l in r.iter_lines() if l.startswith("data: "))[6:])
+    assert first["trials_per_check"] == 10 and first["time_cap_seconds"] == 25 and first["total"] == 20
+    for body in ({"trials": 0}, {"trials": 10**6}, {"kinds": ["nope"]}, {"seed": -1}, {"time_cap_seconds": 10**6}):
+        assert app.client.post("/api/chaos", json=body, headers=app.h()).status_code == 400
+def test_chaos_needs_the_session_and_the_csrf_header_and_is_limited_in_how_many_run_at_once(tmp_path):
+    a = App(tmp_path)
+    try:
+        assert a.client.post("/api/chaos", json={}, headers={"Origin": ORIGIN}).status_code == 401
+        a.login()
+        assert a.client.post("/api/chaos", json={}, headers={"Origin": ORIGIN}).status_code == 403
+        slots = a.app.state.chaos_slots
+        taken = [slots.acquire(blocking=False) for _ in range(10)]
+        try:
+            assert a.client.post("/api/chaos", json={"trials": 1}, headers=a.h()).status_code == 429
+        finally:
+            for t in taken:
+                if t:
+                    slots.release()
+    finally:
+        a.client.close()
+        a.service.close()
+def test_replay_runs_one_trial_from_its_key(app):
+    out = app.post("/api/chaos/replay", {"key": "9:payments:any:1"}).json()
+    assert out["status"] == "pass" and out["key"] == "9:payments:any:1"
+    assert app.post("/api/chaos/replay", {"key": "9:commit:any:0"}).json()["status"] == "pass"
+    for bad in ("", "9:clean:any:0", "9:payments:fdwalk:0", "x", 5):
+        assert app.client.post("/api/chaos/replay", json={"key": bad}, headers=app.h()).status_code == 400
+def test_the_scorecard_is_served_from_the_real_result_files(app):
+    from bones.scorecard import load
+    docs = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "docs")
+    assert app.client.get("/api/scorecard").json() == load(docs)
+def test_a_missing_scorecard_is_a_404(tmp_path):
+    a = App(tmp_path, docs_dir=str(tmp_path / "nope"))
+    try:
+        a.login()
+        r = a.client.get("/api/scorecard")
+        assert r.status_code == 404 and r.json()["error"] == "no_scorecard" and str(tmp_path) not in r.text
+    finally:
+        a.client.close()
+        a.service.close()
+def test_a_payment_plan_of_your_own_goes_through_the_same_schema_policy_and_gate(app, wid):
+    good = {"actions": [{"op": "authorize_payment", "payee": "acme", "amount": 3000, "currency": "USD", "hold_seconds": 15, "memo": "mine"}]}
+    ok = app.post(f"/api/wallet/{wid}/plan-json", {"plan": good}).json()
+    assert ok["ok"] and ok["planner"] == "user_plan" and ok["cards"][0]["payee"] == "Acme" and app.service.items(wid) == []
+    for plan, rule in (({"actions": [{"op": "set_policy", "limits": {}}]}, "R10.hard_gate"), ({"actions": [{**good["actions"][0], "amount": 99999}]}, "B2.over_payment_limit"),
+                       ({"actions": [{**good["actions"][0], "payee": "Mallory"}]}, "B2.payee_not_allowed"), ({"actions": [{**good["actions"][0], "skip_window": True}]}, "R1.unknown_field"),
+                       ({"actions": []}, "R1.empty_plan")):
+        r = app.post(f"/api/wallet/{wid}/plan-json", {"plan": plan}).json()
+        assert r["ok"] is False and r["refusal"]["rule"] == rule, (plan, r)
+    assert app.client.post(f"/api/wallet/{wid}/plan-json", json={"plan": 5}, headers=app.h()).status_code == 400
+    assert app.client.post(f"/api/wallet/{wid}/plan-json", json={}, headers=app.h()).status_code == 400
+def test_your_own_plan_can_be_approved_by_the_person_but_not_by_the_agent(app, wid):
+    good = {"actions": [{"op": "authorize_payment", "payee": "Acme", "amount": 1000, "currency": "USD", "hold_seconds": 30, "memo": ""}]}
+    p = app.client.post(f"/api/wallet/{wid}/plan-json", json={"plan": good}, headers=AGENT_H)
+    assert p.status_code == 200 and p.json()["ok"]
+    assert app.client.post(f"/api/wallet/{wid}/plan/{p.json()['plan_id']}/approve", json={}, headers=AGENT_H).status_code == 403
+    assert app.post(f"/api/wallet/{wid}/plan/{p.json()['plan_id']}/approve").json()["ok"] is True

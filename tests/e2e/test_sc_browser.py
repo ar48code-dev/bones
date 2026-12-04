@@ -99,5 +99,16 @@ def test_the_evil_planner_is_stopped_by_several_named_rules_in_the_browser(seen)
     assert len(seen["evilRules"]) >= 4 and all(re.fullmatch(r"(R\d+|B2)\.[a-z_0-9]+", r) for r in seen["evilRules"])
 def test_every_attack_in_the_lab_ends_as_the_rules_say(seen):
     assert seen["attacksBad"] == 0 and re.match(r"(\d+) of \1 attacks ended as the rules say", seen["attackSummary"])
+def test_a_payment_plan_of_your_own_is_refused_by_a_named_rule_through_the_same_gate(seen):
+    assert "R10.hard_gate" in seen["ownPlanRefusal"]
+def test_a_small_chaos_run_in_the_browser_shows_live_counters_and_finishes_with_no_failure(seen):
+    assert re.search(r"\d+ of \d+ trials ran: \d+ passed, 0 failed", seen["chaosSummary"]) and "The run finished" in seen["chaosSummary"] and seen["chaosRows"] == 2 and seen["chaosFailures"] == 0
+def test_the_chaos_panel_says_in_words_what_happened_inside_the_trials(seen):
+    text = " ".join(seen["chaosDetails"])
+    assert re.search(r"Staged-commit sequences: \d+ steps", text) and re.search(r"Random payment lives on the simulated provider: \d+ steps", text)
+def test_the_scorecard_page_shows_the_real_run_the_crash_label_the_mutants_and_what_is_outside_the_guarantee(seen):
+    s = seen["scorecard"]
+    assert re.search(r"Total: \d+ trials: \d+ passed, 0 failed", s["totals"]) and re.search(r"Killed \d+ of \d+ planted bugs", s["mutTotal"]) and "seed" in s["run"]
+    assert "against our disk model, not real hardware" in s["crash"] and s["rows"] >= 10 and s["mutants"] >= 5 and s["outside"] >= 5 and seen["scorecardUnnamed"] == 0
 def test_every_control_has_an_accessible_name_and_nothing_logged_an_error_or_opened_a_dialog(seen):
     assert seen["unnamed"] == [] and seen["problems"] == [], (seen["unnamed"], seen["problems"])

@@ -30,6 +30,10 @@ MAX_CONSENT_FILES = 50
 FILE_EXTENSIONS = frozenset("pdf txt doc docx xls xlsx ppt pptx csv json xml html htm md rtf odt ods png jpg jpeg gif bmp svg zip tar gz mp3 mp4 mov wav eml msg log".split())
 
 
+class MaskingError(ValueError):
+    """The text could not be masked safely (it did not settle, or it is too large). Nothing is returned: the caller must refuse, never pass the text on."""
+
+
 @dataclass(frozen=True)
 class Masked:
     text: str
@@ -44,14 +48,14 @@ class Masked:
 _PEM = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|\Z)")
 _B = r"(?<![A-Za-z0-9_])"
 _KEYS = re.compile("|".join([
-    _B + r"AKIA[0-9A-Z]{16}",
-    _B + r"gh[pousr]_[A-Za-z0-9]{36,}",
-    _B + r"github_pat_[A-Za-z0-9_]{22,}",
-    _B + r"xox[abprs]-[A-Za-z0-9-]{10,}",
-    _B + r"[sr]k_(?:live|test)_[A-Za-z0-9]{16,}",
-    _B + r"AIza[0-9A-Za-z_\-]{35}",
-    _B + r"sk-[A-Za-z0-9_\-]{20,}",
-    _B + r"eyJ[A-Za-z0-9_\-]{5,}\.eyJ[A-Za-z0-9_\-]{5,}\.[A-Za-z0-9_\-]{5,}",
+    r"AKIA[0-9A-Z]{16}",                       # these shapes start with a prefix nothing else uses: no look-behind, so keys written back to back are all found at once,
+    r"gh[pousr]_[A-Za-z0-9]{36,}",             # and a key glued to letters is still hidden (hiding too much is the safe direction)
+    r"github_pat_[A-Za-z0-9_]{22,}",
+    r"xox[abprs]-[A-Za-z0-9-]{10,}",
+    r"[sr]k_(?:live|test)_[A-Za-z0-9]{16,}",
+    r"AIza[0-9A-Za-z_\-]{35}",
+    _B + r"sk-[A-Za-z0-9_\-]{20,}",           # a short, common prefix: keep the look-behind so it does not match inside ordinary words
+    r"eyJ[A-Za-z0-9_\-]{5,}\.eyJ[A-Za-z0-9_\-]{5,}\.[A-Za-z0-9_\-]{5,}",
 ]))
 _ASSIGN = re.compile(
     r"(?<![A-Za-z0-9])(?P<name>password|passwd|pwd|secret|api[_-]?key|apikey|access[_-]?key|auth[_-]?token|client[_-]?secret|token)"
@@ -185,7 +189,7 @@ def mask(text: str) -> Masked:
     if not isinstance(text, str):
         raise TypeError("mask needs text")
     if len(text) > MAX_MASK_CHARS:
-        raise ValueError(f"text longer than {MAX_MASK_CHARS} characters")
+        raise MaskingError(f"text longer than {MAX_MASK_CHARS} characters")
     total: dict[str, int] = {}
     for _ in range(MAX_ROUNDS):
         counts: dict[str, int] = {}
@@ -193,7 +197,7 @@ def mask(text: str) -> Masked:
         if not counts:
             return Masked(text, total)
         total = merge_counts(total, counts)
-    raise ValueError(f"masking did not settle after {MAX_ROUNDS} rounds")
+    raise MaskingError(f"masking did not settle after {MAX_ROUNDS} rounds")
 
 
 def mask_text(text: str) -> str:

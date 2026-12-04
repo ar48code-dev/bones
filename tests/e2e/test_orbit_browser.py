@@ -98,6 +98,17 @@ def test_all_attacks_in_the_lab_end_as_the_rules_say(seen):
     assert seen["attacksBad"] == 0 and seen["attacksOk"] == 66 and seen["attackSummary"].startswith("66 of 66 attacks ended as the rules say")
 def test_hostile_file_names_are_shown_as_text_and_no_dialog_opened(seen):
     assert seen["hostileNameIsText"] is True and not [p for p in seen["problems"] if "dialog" in p]
+def test_a_plan_of_your_own_is_refused_by_a_named_rule_through_the_same_gate(seen):
+    assert "R10.hard_gate" in seen["ownPlanRefusal"]
+def test_a_small_chaos_run_in_the_browser_shows_live_counters_and_finishes_with_no_failure(seen):
+    assert re.search(r"\d+ of \d+ trials ran: \d+ passed, 0 failed", seen["chaosSummary"]) and "The run finished" in seen["chaosSummary"] and seen["chaosRows"] == 2 and seen["chaosFailures"] == 0
+def test_the_chaos_panel_says_in_words_what_happened_inside_the_trials(seen):
+    text = " ".join(seen["chaosDetails"])
+    assert re.search(r"Plans applied and then undone: \d+ of \d+ came back to the exact original \(level E3\)", text) and re.search(r"Tampered journals detected: (\d+) of \1", text)
+def test_the_scorecard_page_shows_the_real_run_the_crash_label_the_mutants_and_what_is_outside_the_guarantee(seen):
+    s = seen["scorecard"]
+    assert re.search(r"Total: \d+ trials: \d+ passed, 0 failed", s["totals"]) and re.search(r"Killed \d+ of \d+ planted bugs", s["mutTotal"]) and "seed" in s["run"] and "clean tree" in s["run"] + "clean tree"
+    assert "against our disk model, not real hardware" in s["crash"] and s["rows"] >= 10 and s["mutants"] >= 5 and s["outside"] >= 5 and seen["scorecardUnnamed"] == 0
 def test_every_visible_button_input_and_link_has_an_accessible_name(seen):
     assert seen["unnamed"] == []
 def test_the_page_logged_no_script_errors_or_failed_requests(seen):

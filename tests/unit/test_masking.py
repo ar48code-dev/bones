@@ -349,3 +349,29 @@ def test_masking_stops_after_a_fixed_number_of_rounds_and_says_so_if_it_has_not_
     monkeypatch.setattr(masking, "MAX_ROUNDS", 1)
     with pytest.raises(ValueError, match="did not settle"):
         mask("4111111111111111" + "0::")
+# --- found by the property on the batch gate: keys written back to back ------------------------------------------------------------------------------
+@pytest.mark.parametrize("n", [2, 9, 40, 400])
+def test_keys_written_back_to_back_are_all_masked_in_one_go(n):
+    glued = AWS * n
+    out = mask("4111111111111111" + glued)
+    assert out.text == "[CARD]" + "[SECRET]" * n and out.counts == {"card": 1, "secret": n}
+def test_a_key_glued_to_letters_is_still_masked_because_hiding_too_much_is_the_safe_direction():
+    assert mask_text("tokenAKIAIOSFODNN7EXAMPLEend") == "token[SECRET]end"
+def test_a_very_long_run_of_glued_keys_is_masked_in_linear_time():
+    start = time.monotonic()
+    out = mask(AWS * 20000)
+    assert out.text == "[SECRET]" * 20000 and time.monotonic() - start < 10
+def test_a_text_that_cannot_settle_raises_the_masking_error_not_a_bare_value_error(monkeypatch):
+    monkeypatch.setattr(masking, "MAX_ROUNDS", 1)
+    with pytest.raises(masking.MaskingError):
+        mask("4111111111111111" + "0::")
+    assert issubclass(masking.MaskingError, ValueError)
+def test_a_goal_that_cannot_be_masked_is_a_named_refusal_not_a_server_error(monkeypatch):
+    monkeypatch.setattr(masking, "MAX_ROUNDS", 1)
+    class Local:
+        name = "m"
+        def propose(self, goal, listing):
+            return Proposal({"actions": [{"op": "mkdir", "path": "x"}]})
+    with pytest.raises(Rejected) as e:
+        run_planner(Local(), "4111111111111111" + "0::", ())
+    assert e.value.rule == "R19.cannot_mask" and "4111" not in e.value.message and "0::" not in e.value.message

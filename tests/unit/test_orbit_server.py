@@ -335,3 +335,82 @@ def test_make_app_makes_its_own_log_lines_visible_without_extra_configuration(tm
     app = server.make_app()
     app.state.service.close()
     assert log.getEffectiveLevel() <= logging.INFO and log.handlers and log.propagate is False
+# --- the proof playground: chaos, replay, the scorecard, a plan of your own -----------------------------------------------------------------------
+def events_of(response):
+    return [json.loads(l[6:]) for l in response.text.splitlines() if l.startswith("data: ")]
+def test_chaos_streams_start_one_event_per_trial_and_an_end_with_the_totals(app):
+    r = app.client.post("/api/chaos", json={"trials": 1, "kinds": ["clean", "tamper"], "seed": 5}, headers=app.h())
+    assert r.status_code == 200 and r.headers["content-type"].startswith("text/event-stream")
+    ev = events_of(r)
+    assert ev[0]["event"] == "start" and ev[0]["seed"] == 5 and ev[-1]["event"] == "end" and ev[-1]["complete"] is True and ev[-1]["failed"] == 0 and ev[-1]["ok"] is True
+    assert [e["event"] for e in ev[1:-1]] == ["trial"] * ev[0]["total"] and ev[-1]["completed"] == ev[0]["total"] >= 2
+def test_chaos_defaults_are_a_hundred_trials_with_a_time_cap(app):
+    with app.client.stream("POST", "/api/chaos", json={}, headers=app.h()) as r:
+        first = json.loads(next(l for l in r.iter_lines() if l.startswith("data: "))[6:])
+    assert first["event"] == "start" and first["trials_per_check"] == 10 and first["kinds"] == ["clean", "crash", "conflict", "escape", "tamper"] and first["total"] in (50, 100) and first["time_cap_seconds"] == 25
+    assert isinstance(first["seed"], int)
+@pytest.mark.parametrize("body", [{"trials": 0}, {"trials": 10**6}, {"trials": "5"}, {"kinds": ["nope"]}, {"kinds": "clean"}, {"seed": -1}, {"time_cap_seconds": 10**6}, {"trials": 200, "kinds": ["clean", "crash", "conflict", "escape", "tamper"]}])
+def test_chaos_refuses_bad_limits_with_a_400_before_anything_runs(app, body):
+    r = app.client.post("/api/chaos", json=body, headers=app.h())
+    assert r.status_code == 400 and r.json()["error"] == "bad_request"
+def test_chaos_needs_a_session_and_the_csrf_header(tmp_path):
+    a = App(tmp_path)
+    try:
+        assert a.client.post("/api/chaos", json={"trials": 1}, headers={"Origin": ORIGIN}).status_code == 401
+        a.login()
+        assert a.client.post("/api/chaos", json={"trials": 1}, headers={"Origin": ORIGIN}).status_code == 403
+    finally:
+        a.client.close()
+        a.service.close()
+def test_only_a_few_chaos_runs_may_go_at_once_and_the_slot_is_given_back(app):
+    slots = app.app.state.chaos_slots
+    taken = [slots.acquire(blocking=False) for _ in range(10)]
+    try:
+        r = app.client.post("/api/chaos", json={"trials": 1, "kinds": ["tamper"]}, headers=app.h())
+        assert r.status_code == 429 and r.json()["error"] == "busy"
+    finally:
+        for t in taken:
+            if t:
+                slots.release()
+    assert app.client.post("/api/chaos", json={"trials": 1, "kinds": ["tamper"]}, headers=app.h()).status_code == 200
+    assert slots.acquire(blocking=False) and True
+    slots.release()
+def test_a_failed_trial_would_be_shown_with_its_key_and_replay_runs_it_alone(app):
+    out = app.post("/api/chaos/replay", {"key": "5:clean:fdwalk:0"}).json()
+    assert out["status"] == "pass" and out["key"] == "5:clean:fdwalk:0" and out["replay"] == "5:clean:fdwalk:0"
+    for bad in ("", "x", "5:nope:fdwalk:0", "5:clean:nope:0", "5:clean:fdwalk:-1", 5):
+        assert app.client.post("/api/chaos/replay", json={"key": bad}, headers=app.h()).status_code == 400
+def test_the_scorecard_is_served_from_the_real_result_files_and_adds_nothing(app):
+    from bones.scorecard import load
+    repo_docs = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "docs")
+    got = app.client.get("/api/scorecard").json()
+    assert got == load(repo_docs)
+def test_a_missing_scorecard_is_a_404_that_names_the_file_not_the_path(tmp_path):
+    a = App(tmp_path, docs_dir=str(tmp_path / "nope"))
+    try:
+        a.login()
+        r = a.client.get("/api/scorecard")
+        assert r.status_code == 404 and r.json()["error"] == "no_scorecard" and "scorecard.json" in r.json()["message"] and str(tmp_path) not in r.text
+    finally:
+        a.client.close()
+        a.service.close()
+def test_a_plan_of_your_own_goes_through_the_same_gate_and_names_the_rule(app, sandbox):
+    ok = app.post(f"/api/sandbox/{sandbox}/plan-json", {"plan": {"actions": [{"op": "mkdir", "path": "mine"}]}}).json()
+    assert ok["ok"] is True and ok["planner"] == "user_plan" and ok["steps"][0]["label"] == "Create folder mine"
+    for plan, rule in (({"actions": [{"op": "shell", "cmd": "rm -rf /"}]}, "R10.hard_gate"), ({"actions": [{"op": "move", "src": "../x", "dst": "y"}]}, "R"),
+                       ({"actions": [{"op": "mkdir", "path": "a", "extra": 1}]}, "R1."), ({"actions": []}, "R1.")):
+        r = app.post(f"/api/sandbox/{sandbox}/plan-json", {"plan": plan}).json()
+        assert r["ok"] is False and r["refusal"]["rule"].startswith(rule), r
+    assert app.client.post(f"/api/sandbox/{sandbox}/plan-json", json={"plan": "x"}, headers=app.h()).status_code == 400
+    assert app.client.post(f"/api/sandbox/{sandbox}/plan-json", json={}, headers=app.h()).status_code == 400
+def test_your_own_plan_can_be_approved_and_undone_like_any_other(app, sandbox):
+    before = snapshot(app.tree(sandbox))
+    p = app.post(f"/api/sandbox/{sandbox}/plan-json", {"plan": {"actions": [{"op": "mkdir", "path": "mine"}, {"op": "move", "src": "resume.pdf", "dst": "mine/resume.pdf"}]}}).json()
+    assert p["ok"], p
+    assert p["ok"] and app.post(f"/api/sandbox/{sandbox}/plan/{p['plan_id']}/run").json()["ok"] is True
+    assert app.post(f"/api/sandbox/{sandbox}/undo").json()["fully_restored"] is True and snapshot(app.tree(sandbox)) == before
+def test_the_agent_credential_may_ask_for_a_check_of_a_plan_but_never_run_it(app, sandbox):
+    r = app.client.post(f"/api/sandbox/{sandbox}/plan-json", json={"plan": {"actions": [{"op": "mkdir", "path": "q"}]}}, headers=AGENT_H)
+    assert r.status_code == 200 and r.json()["ok"]
+    assert app.client.post(f"/api/sandbox/{sandbox}/plan/{r.json()['plan_id']}/run", json={}, headers=AGENT_H).status_code == 403
+AGENT_H = {"Authorization": f"Bearer {AGENT}"}

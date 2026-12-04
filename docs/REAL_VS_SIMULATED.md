@@ -32,6 +32,8 @@ Status words: **Real** = built here and tested; the test files are named in `doc
 | Hosted ORBIT | Container image builds and runs (checked locally, Python 3.11, non-root, restart recovery checked); **not deployed yet** (host not chosen) | real engine on a per-session generated folder with caps; never touches host files; `/api/info` reports what the host's kernel supports |
 | Voice input, screen reading | Not built | not planned |
 | Desktop installer | Not built | web app and a hosted sandbox only |
+| Chaos panel and replay (both apps) | Real | a bounded run of the real randomized trials in temporary folders on the hosting machine (ORBIT: the engine; Second Chance: the runtime's commit check and random payment lives on the SIMULATED provider); capped trials, checks and time; failures listed with a key, never hidden |
+| Hosted scorecard page (both apps) | Real data, shown as written | reads `docs/scorecard.json`, `docs/mutants.json` and section 10 of the contract; adds no number; a missing file is an error |
 | Numbers in docs and UI | Real runs only | each with its command, seed and commit |
 
 ## Disclosures

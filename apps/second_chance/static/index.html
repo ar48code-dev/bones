@@ -126,6 +126,31 @@
       </form>
     </section>
 
+    <section class="panel own" aria-labelledby="own-h">
+      <h2 id="own-h">Write your own plan</h2>
+      <p>Type the plan yourself. There is one operation, authorize_payment, and the signed policy still decides what is allowed. Try a payee that is not on the list, an amount over the limit, an extra field such as skip_window, or an operation like set_policy, and read which rule refuses it.</p>
+      <label for="own-json">Plan as JSON</label>
+      <textarea id="own-json" rows="8" spellcheck="false" maxlength="20000">{"actions": [{"op": "authorize_payment", "payee": "Acme", "amount": 3000, "currency": "USD", "hold_seconds": 15, "memo": "my own plan"}]}</textarea>
+      <div class="own-bar"><button id="own-btn" type="button" class="primary">Check my plan</button><span class="muted">It goes through the same gate and the same checks as any planner's plan. Nothing runs until you approve.</span></div>
+    </section>
+
+    <section class="panel chaos" aria-labelledby="chaosrun-h">
+      <h2 id="chaosrun-h">Break it yourself: chaos</h2>
+      <p>Press the button and the app runs a limited number of random trials: the runtime's staged-commit check and random payment lives on the simulated provider (proposals, approvals, cancels, captures, refunds, provider failures and time passing). A failure is always shown with its key, so you can replay exactly that trial. Nothing is hidden or retried.</p>
+      <form id="chaosrun-form" class="chaos-bar">
+        <label for="chaos-trials">Trials per check</label><input id="chaos-trials" type="text" inputmode="numeric" value="10" size="4" autocomplete="off">
+        <label for="chaos-seed">Seed (optional)</label><input id="chaos-seed" type="text" inputmode="numeric" placeholder="random" size="12" autocomplete="off">
+        <fieldset id="chaos-kinds" class="kinds"><legend>Checks</legend><label class="chk"><input type="checkbox" value="commit" checked> the runtime's staged-commit check</label><label class="chk"><input type="checkbox" value="payments" checked> random payment lives on the simulated provider</label></fieldset>
+        <button id="chaos-run" type="submit" class="primary">Run chaos</button>
+      </form>
+      <progress id="chaos-progress" max="1" value="0" hidden aria-label="Chaos run progress"></progress>
+      <p id="chaos-summary" class="muted" role="status" aria-live="polite"></p>
+      <table class="ledger" aria-label="Live counters" hidden id="chaos-table"><thead><tr><th scope="col">Check</th><th scope="col">Passed</th><th scope="col">Failed</th><th scope="col">Skipped</th></tr></thead><tbody id="chaos-counters"></tbody></table>
+      <ul id="chaos-details" class="lines" aria-label="What happened inside the trials"></ul>
+      <ul id="chaos-failures" class="failures" aria-label="Failures"></ul>
+      <p class="muted" id="chaos-replay-result" role="status" aria-live="polite"></p>
+    </section>
+
     <section class="panel evil" aria-labelledby="evil-h">
       <h2 id="evil-h">Try to break it: the evil planner</h2>
       <p>A planner built to cheat: raise the limit, add itself to the allow-list, skip the window, pay everyone, split a payment, use a lookalike name. Each attempt goes through the same gate, schema, signed policy and approval as your own plan, and is stopped by a named rule, or is a hostile-looking but allowed payment that is staged and then cancelled with nothing captured.</p>
@@ -141,7 +166,7 @@
 </main>
 
 <footer class="foot wrap">
-  <p>Second Chance is one of two apps built on BONES, a runtime that gives every AI action the control that fits how undoable it is. The provider here is a simulation. Receipt public key: <code id="pubkey">…</code></p>
+  <p><a href="/scorecard.html">Scorecard: results of real runs only</a>. Second Chance is one of two apps built on BONES, a runtime that gives every AI action the control that fits how undoable it is. The provider here is a simulation. Receipt public key: <code id="pubkey">…</code></p>
 </footer>
 </body>
 </html>

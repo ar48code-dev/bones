@@ -90,3 +90,41 @@ def test_the_server_serves_the_page_with_the_policy_and_the_script_with_a_javasc
     finally:
         client.close()
         service.close()
+# --- the scorecard page and the playground widgets ---------------------------------------------------------------------------------------------------
+SCORE_HTML, SCORE_JS = read("scorecard.html"), read("scorecard.js")
+def test_the_scorecard_page_has_no_inline_script_style_or_external_request_and_never_builds_markup():
+    assert not re.search(r"<script(?![^>]*\bsrc=)[^>]*>", SCORE_HTML) and not re.search(r"<style|\sstyle\s*=|\son[a-z]+\s*=", SCORE_HTML, re.I)
+    for banned in ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "eval(", "new Function"):
+        assert banned not in SCORE_JS, banned
+    assert not re.search(r"https?://", SCORE_HTML.replace("http://www.w3.org/2000/svg", "") + SCORE_JS)
+def test_the_scorecard_page_shows_the_run_identity_the_crash_label_survivors_and_the_outside_list_from_the_api_only():
+    for ident in ("run", "checks", "totals", "crash-label", "mutants", "survivors", "outside", "mut-total", "limits"):
+        assert f'id="{ident}"' in SCORE_HTML, ident
+    assert "/api/scorecard" in SCORE_JS and "outside_the_guarantee" in SCORE_JS and "command" in SCORE_JS and "commit.dirty" in SCORE_JS and "UNCOMMITTED" in SCORE_JS
+    used = set(re.findall(r'\$\("([^"]+)"\)', SCORE_JS))
+    assert used <= set(re.findall(r'\sid="([^"]+)"', SCORE_HTML)), sorted(used - set(re.findall(r'\sid="([^"]+)"', SCORE_HTML)))
+def test_the_scorecard_script_is_valid_javascript_and_the_page_has_landmarks():
+    p = subprocess.run(["node", "--check", os.path.join(STATIC, "scorecard.js")], capture_output=True, text=True, timeout=30)
+    assert p.returncode == 0, p.stderr
+    assert '<html lang="en">' in SCORE_HTML and "<title>" in SCORE_HTML and '<main id="main"' in SCORE_HTML and 'role="alert"' in SCORE_HTML
+def test_the_main_page_links_to_the_scorecard_and_has_the_chaos_and_own_plan_widgets():
+    for needle in ('href="/scorecard.html"', 'id="own-json"', 'id="own-btn"', 'id="chaosrun-form"', 'id="chaos-counters"', 'id="chaos-failures"', 'for="chaos-trials"', 'for="own-json"'):
+        assert needle in HTML, needle
+    assert "/api/chaos" in JS and "/api/chaos/replay" in JS and "Replay" in JS
+def test_the_server_serves_the_scorecard_page_with_the_policy(tmp_path):
+    from fastapi.testclient import TestClient
+    if "second_chance" in STATIC:
+        from apps.second_chance.server import create_app
+        from apps.second_chance.service import SCConfig, SecondChanceService
+        service = SecondChanceService(SCConfig(base_dir=str(tmp_path / "o")))
+    else:
+        from apps.orbit.server import create_app
+        from apps.orbit.service import OrbitConfig, OrbitService
+        service = OrbitService(OrbitConfig(base_dir=str(tmp_path / "o")))
+    client = TestClient(create_app(service, allowed_origins=["http://testserver"], agent_token="a" * 40), base_url="http://testserver")
+    try:
+        r = client.get("/scorecard.html")
+        assert r.status_code == 200 and "Scorecard" in r.text and "default-src 'self'" in r.headers["content-security-policy"] and client.get("/scorecard.js").status_code == 200
+    finally:
+        client.close()
+        service.close()

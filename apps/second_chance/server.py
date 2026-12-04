@@ -22,17 +22,23 @@ from typing import Any
 
 from fastapi import FastAPI, Request
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 from bones.access import AccessControl
+from bones.chaos import ChaosError, chaos_events, replay
 from bones.clock import system_clock
+from bones.scorecard import ScorecardError, load as load_scorecard
 
+from . import chaos as sc_chaos
 from .limits import RateLimiter
 from .service import MODE, NOTICE, SCConfig, SCError, SecondChanceService
 
 LOG = logging.getLogger("second_chance")
 STATIC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
+DOCS = os.environ.get("SC_DOCS_DIR") or os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "docs")
+CHAOS_DEFAULTS = {"trials": 10, "time_cap_seconds": 25}
+CHAOS_SLOTS = 2
 CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; "
        "base-uri 'none'; form-action 'self'; object-src 'none'")
 PLANNER_NOTE = ("Rule-based keyword planner (not a language model). It reads one payment at a time: who, how much, why and how long to hold it. It cannot change "
@@ -49,7 +55,7 @@ def _error(status: int, code: str, message: str = "") -> JSONResponse:
 def create_app(service: SecondChanceService, *, allowed_origins: list[str], agent_token: str, clock: Callable[[], int] = system_clock,
                access: AccessControl | None = None, limiter: RateLimiter | None = None, heavy_limiter: RateLimiter | None = None,
                max_body: int = 64 * 1024, trust_proxy: bool = False, secure_cookies: bool = False, tick_interval: float = 0.0,
-               static_dir: str | None = STATIC) -> FastAPI:
+               static_dir: str | None = STATIC, docs_dir: str | None = None) -> FastAPI:
     access = access or AccessControl(agent_token, allowed_origins, clock=clock, secure_cookies=secure_cookies)
     limiter = limiter or RateLimiter(per_minute=1800, burst=300, clock=clock)            # a page polls a few times a second; room for that and a full attack-lab run
     heavy_limiter = heavy_limiter or RateLimiter(per_minute=600, burst=200, clock=clock)
@@ -72,13 +78,15 @@ def create_app(service: SecondChanceService, *, allowed_origins: list[str], agen
     app = FastAPI(title="Second Chance (simulated provider)", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     app.state.access = access
     app.state.service = service
+    app.state.chaos_slots = threading.BoundedSemaphore(CHAOS_SLOTS)
+    docs = docs_dir or DOCS
 
     @app.middleware("http")
     async def guard(request: Request, call_next):
         host = request.client.host if request.client else "unknown"
         if trust_proxy and request.headers.get("x-forwarded-for"):
             host = request.headers["x-forwarded-for"].split(",")[-1].strip() or host
-        heavy = request.method == "POST" and request.url.path.startswith(("/api/wallet", "/api/attacks"))
+        heavy = request.method == "POST" and request.url.path.startswith(("/api/wallet", "/api/attacks", "/api/chaos"))
         for lim in ((limiter, heavy_limiter) if heavy else (limiter,)):
             ok, wait = lim.allow(host)
             if not ok:
@@ -194,6 +202,16 @@ def create_app(service: SecondChanceService, *, allowed_origins: list[str], agen
     async def receipt(request: Request, wallet_id: str, ref: str):
         return authorize(request, "read") or await run_in_threadpool(service.receipt, wallet_id, ref)
 
+    @app.get("/api/scorecard")
+    async def scorecard(request: Request):
+        denied = authorize(request, "read")
+        if denied:
+            return denied
+        try:
+            return await run_in_threadpool(load_scorecard, docs)
+        except ScorecardError as exc:
+            return _error(404, "no_scorecard", str(exc))
+
     @app.get("/api/attacks")
     async def attacks(request: Request):
         return authorize(request, "read") or {"attacks": service.attack_list()}
@@ -213,6 +231,59 @@ def create_app(service: SecondChanceService, *, allowed_origins: list[str], agen
         if not isinstance(body.get("goal"), str):
             raise SCError("bad_request", "goal must be text")
         return await run_in_threadpool(service.propose, wallet_id, body["goal"], body.get("planner", "rules"))
+
+    @app.post("/api/wallet/{wallet_id}/plan-json")
+    async def plan_json(request: Request, wallet_id: str):
+        denied = authorize(request, "propose")
+        if denied:
+            return denied
+        body = await body_of(request)
+        if not isinstance(body.get("plan"), dict):
+            raise SCError("bad_request", "plan must be a JSON object")
+        goal = body.get("goal") if isinstance(body.get("goal"), str) and body.get("goal") else "my own plan"
+        return await run_in_threadpool(service.propose_plan, wallet_id, body["plan"], goal)
+
+    @app.post("/api/chaos")
+    async def chaos(request: Request):
+        """A bounded randomized proof (the runtime's commit check and random payment lives on the simulated provider), streamed as server-sent events."""
+        denied = authorize(request, "propose")
+        if denied:
+            return denied
+        body = await body_of(request)
+        slots = app.state.chaos_slots
+        if not slots.acquire(blocking=False):
+            return _error(429, "busy", "other proof runs are going on; try again in a moment")
+        try:
+            events = chaos_events(trials=body.get("trials", CHAOS_DEFAULTS["trials"]), seed=body.get("seed", secrets.randbelow(2**31)),
+                                  kinds=body.get("kinds", list(sc_chaos.KINDS)), modes_for=lambda kind: ("any",),
+                                  time_cap_seconds=body.get("time_cap_seconds", CHAOS_DEFAULTS["time_cap_seconds"]), run=sc_chaos.run, allowed_kinds=sc_chaos.KINDS)
+            first = next(events)
+        except ChaosError as exc:
+            slots.release()
+            raise SCError("bad_request", str(exc)) from None
+        except BaseException:
+            slots.release()
+            raise
+
+        def stream():
+            try:
+                yield f"data: {json.dumps(first)}\n\n"
+                for event in events:
+                    yield f"data: {json.dumps(event)}\n\n"
+            finally:
+                slots.release()
+        return StreamingResponse(stream(), media_type="text/event-stream")
+
+    @app.post("/api/chaos/replay")
+    async def chaos_replay(request: Request):
+        denied = authorize(request, "propose")
+        if denied:
+            return denied
+        body = await body_of(request)
+        try:
+            return await run_in_threadpool(lambda: replay(body.get("key"), run=sc_chaos.run, allowed_kinds=sc_chaos.KINDS, modes=("any",)))
+        except ChaosError as exc:
+            raise SCError("bad_request", str(exc)) from None
 
     @app.post("/api/wallet/{wallet_id}/chaos")
     async def chaos(request: Request, wallet_id: str):
