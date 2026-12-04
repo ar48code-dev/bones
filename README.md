@@ -33,6 +33,10 @@ What to click in each app is written in `apps/orbit/README.md` and `apps/second_
 - **Break it yourself:** write your own plan as JSON, run a bounded chaos test (crashes, conflicts, provider failures), and replay any failure from its key.
 - **Scorecard** (`/scorecard.html`): the results of the real proof run and the planted-bug run, with command, seed and commit, and the list of what is **not** guaranteed.
 
+## One skeleton, two apps
+
+Both apps import the same `bones/` folder and copy none of it. The proof is generated from the code, not written by hand: each app serves it at `/skeleton.html` (data at `/api/skeleton`, file `docs/skeleton.json`). It lists which `bones` modules each app's own code imports, which ones both share, which only one uses, and checks the two boundary rules: `bones` imports no app, and the apps do not import each other. Regenerate it with `python3 scripts/render_skeleton.py --write`; a test fails if the file is out of date. It counts imports and lines; it does not judge the code.
+
 ## How it works
 
 1. A **planner** turns a request into a plan made only of allowed steps. The planners here are keyword rules; no language model is connected. The safety does not depend on the planner.

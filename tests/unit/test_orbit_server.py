@@ -414,3 +414,31 @@ def test_the_agent_credential_may_ask_for_a_check_of_a_plan_but_never_run_it(app
     assert r.status_code == 200 and r.json()["ok"]
     assert app.client.post(f"/api/sandbox/{sandbox}/plan/{r.json()['plan_id']}/run", json={}, headers=AGENT_H).status_code == 403
 AGENT_H = {"Authorization": f"Bearer {AGENT}"}
+
+
+
+def test_the_skeleton_report_is_served_from_the_committed_file_and_adds_nothing(app):
+    from bones.skeleton import load
+    repo_docs = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "docs")
+    got = app.client.get("/api/skeleton").json()
+    assert got == load(repo_docs) and got["rules"] == {"bones_imports_no_app": True, "apps_import_each_other": False}
+
+
+def test_a_missing_skeleton_report_is_a_404_that_names_the_file_not_the_path(tmp_path):
+    a = App(tmp_path, docs_dir=str(tmp_path / "nope"))
+    try:
+        a.login()
+        r = a.client.get("/api/skeleton")
+        assert r.status_code == 404 and r.json()["error"] == "no_skeleton" and "skeleton.json" in r.json()["message"] and str(tmp_path) not in r.text
+    finally:
+        a.client.close()
+        a.service.close()
+
+
+def test_the_skeleton_report_needs_a_session(tmp_path):
+    a = App(tmp_path)
+    try:
+        assert a.client.get("/api/skeleton").status_code == 401
+    finally:
+        a.client.close()
+        a.service.close()

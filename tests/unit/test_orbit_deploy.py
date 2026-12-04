@@ -70,7 +70,7 @@ def test_second_chance_modules_import_only_what_its_image_installs():
 
 def test_the_images_carry_exactly_the_result_files_and_the_contract_the_scorecard_page_reads_and_no_other_docs():
     for text in (DOCKER, SC):
-        assert "COPY docs/scorecard.json docs/mutants.json docs/CONTRACT.md ./docs/" in text
-    assert "docs/*" in IGNORE and {"!docs/scorecard.json", "!docs/mutants.json", "!docs/CONTRACT.md"} <= set(IGNORE) and "docs" not in IGNORE
-    for name in ("scorecard.json", "mutants.json", "CONTRACT.md"):
+        assert "COPY docs/scorecard.json docs/mutants.json docs/skeleton.json docs/CONTRACT.md ./docs/" in text
+    assert "docs/*" in IGNORE and {"!docs/scorecard.json", "!docs/mutants.json", "!docs/skeleton.json", "!docs/CONTRACT.md"} <= set(IGNORE) and "docs" not in IGNORE
+    for name in ("scorecard.json", "mutants.json", "skeleton.json", "CONTRACT.md"):
         assert os.path.isfile(os.path.join(REPO, "docs", name))

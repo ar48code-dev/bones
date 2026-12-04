@@ -9,7 +9,7 @@ RUN pip install -r requirements-app.txt
 COPY bones ./bones
 COPY apps/__init__.py ./apps/__init__.py
 COPY apps/orbit ./apps/orbit
-COPY docs/scorecard.json docs/mutants.json docs/CONTRACT.md ./docs/
+COPY docs/scorecard.json docs/mutants.json docs/skeleton.json docs/CONTRACT.md ./docs/
 USER orbit
 EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s CMD python -c "import os,urllib.request;urllib.request.urlopen('http://127.0.0.1:%s/health' % os.environ.get('PORT','8000'),timeout=3)"

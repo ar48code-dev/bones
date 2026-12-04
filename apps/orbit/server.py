@@ -31,6 +31,7 @@ from bones.clock import system_clock
 from bones.fuzz import run_trial
 from bones.scope import kernel_mode_available
 from bones.scorecard import ScorecardError, load as load_scorecard
+from bones.skeleton import SkeletonError, load as load_skeleton
 
 from .limits import RateLimiter
 from .service import MODE, OrbitConfig, OrbitError, OrbitService
@@ -200,6 +201,16 @@ def create_app(service: OrbitService, *, allowed_origins: list[str], agent_token
                 await asyncio.sleep(0)
             yield "event: end\ndata: {}\n\n"
         return StreamingResponse(stream(), media_type="text/event-stream")
+
+    @app.get("/api/skeleton")
+    async def skeleton(request: Request):
+        denied = authorize(request, "read")
+        if denied:
+            return denied
+        try:
+            return await run_in_threadpool(load_skeleton, docs)
+        except SkeletonError as exc:
+            return _error(404, "no_skeleton", str(exc))
 
     @app.get("/api/scorecard")
     async def scorecard(request: Request):

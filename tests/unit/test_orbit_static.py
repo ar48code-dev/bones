@@ -137,3 +137,47 @@ def test_the_server_serves_the_scorecard_page_with_the_policy(tmp_path):
     finally:
         client.close()
         service.close()
+
+
+
+# --- the skeleton page: both apps stand on one skeleton ------------------------------------------------------------------------------------------------
+SKEL_HTML, SKEL_JS = read("skeleton.html"), read("skeleton.js")
+
+
+def test_the_skeleton_page_has_no_inline_script_style_or_external_request_and_never_builds_markup():
+    assert "<script" in SKEL_HTML and not re.search(r"<script(?![^>]*\bsrc=)", SKEL_HTML) and "style=" not in SKEL_HTML and not re.search(r"\bon[a-z]+=", SKEL_HTML)
+    assert not re.search(r"(?:https?:)?//(?!www\.w3\.org)[a-z0-9.-]+\.[a-z]{2,}", re.sub(r"<!--.*?-->|<link rel=\"icon\"[^>]*>", "", SKEL_HTML + SKEL_JS, flags=re.S))
+    for banned in ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "eval(", "new Function"):
+        assert banned not in SKEL_JS
+
+
+def test_the_skeleton_page_shows_only_what_the_api_returns_and_states_the_method_and_the_rules():
+    assert "/api/skeleton" in SKEL_JS and "shared_direct" in SKEL_JS and "only_direct" in SKEL_JS and "rules" in SKEL_JS and "skeleton_lines_used" in SKEL_JS and "method" in SKEL_JS
+    assert "docs/skeleton.json" in SKEL_HTML and "render_skeleton.py" in SKEL_HTML
+    assert 'role="alert"' in SKEL_HTML and "<main" in SKEL_HTML and "<h1" in SKEL_HTML and 'class="skip"' in SKEL_HTML
+
+
+def test_the_skeleton_script_is_valid_javascript():
+    if not shutil.which("node"):
+        pytest.skip("node is not installed")
+    p = subprocess.run(["node", "--check", os.path.join(STATIC, "skeleton.js")], capture_output=True, text=True, timeout=30)
+    assert p.returncode == 0, p.stderr
+
+
+def test_the_main_page_links_to_the_skeleton_page_and_the_server_serves_it_with_the_policy(tmp_path):
+    assert 'href="/skeleton.html"' in HTML
+    if "second_chance" in STATIC:
+        from apps.second_chance.server import create_app
+        from apps.second_chance.service import SCConfig, SecondChanceService
+        service = SecondChanceService(SCConfig(base_dir=str(tmp_path / "o")))
+    else:
+        from apps.orbit.server import create_app
+        from apps.orbit.service import OrbitConfig, OrbitService
+        service = OrbitService(OrbitConfig(base_dir=str(tmp_path / "o")))
+    client = TestClient(create_app(service, allowed_origins=["http://testserver"], agent_token="a" * 40), base_url="http://testserver")
+    try:
+        r = client.get("/skeleton.html")
+        assert r.status_code == 200 and "One skeleton" in r.text and "default-src 'self'" in r.headers["content-security-policy"] and client.get("/skeleton.js").status_code == 200
+    finally:
+        client.close()
+        service.close()

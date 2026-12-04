@@ -29,6 +29,7 @@ from bones.access import AccessControl
 from bones.chaos import ChaosError, chaos_events, replay
 from bones.clock import system_clock
 from bones.scorecard import ScorecardError, load as load_scorecard
+from bones.skeleton import SkeletonError, load as load_skeleton
 
 from . import chaos as sc_chaos
 from .limits import RateLimiter
@@ -202,6 +203,16 @@ def create_app(service: SecondChanceService, *, allowed_origins: list[str], agen
     @app.get("/api/wallet/{wallet_id}/receipt/{ref}")
     async def receipt(request: Request, wallet_id: str, ref: str):
         return authorize(request, "read") or await run_in_threadpool(service.receipt, wallet_id, ref)
+
+    @app.get("/api/skeleton")
+    async def skeleton(request: Request):
+        denied = authorize(request, "read")
+        if denied:
+            return denied
+        try:
+            return await run_in_threadpool(load_skeleton, docs)
+        except SkeletonError as exc:
+            return _error(404, "no_skeleton", str(exc))
 
     @app.get("/api/scorecard")
     async def scorecard(request: Request):

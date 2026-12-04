@@ -1,14 +1,14 @@
 # Render Blueprint for BONES (Kiroween 2026, Skeleton Crew)
 # Two Web Services: ORBIT (file organizer) and Staged Pay (payments with cancel window)
 # No credentials needed. Wallets and sandboxes sit on the container's temporary disk; a restart or redeploy forgets them.
-# A paid plan is used so the services do not spin down after 15 minutes idle.
+# Free plan: a service sleeps after 15 minutes without a request and wakes on the next one (about a minute). 750 free hours per month per workspace.
 
 services:
   - type: web
     name: bones-orbit
     runtime: docker
     dockerfilePath: ./Dockerfile
-    plan: 0.5c-512mb  # paid, always-on; $7 per month each on Render's pricing page
+    plan: free  # no cost; sleeps after 15 idle minutes and takes about a minute to wake. Change to 0.5c-512mb ($7 per month) to keep it awake
     region: oregon  # Render default
     branch: master
     healthCheckPath: /health
@@ -26,7 +26,7 @@ services:
     name: bones-staged-pay
     runtime: docker
     dockerfilePath: ./Dockerfile.second_chance
-    plan: 0.5c-512mb  # paid, always-on; $7 per month each on Render's pricing page
+    plan: free  # no cost; sleeps after 15 idle minutes and takes about a minute to wake. Change to 0.5c-512mb ($7 per month) to keep it awake
     region: oregon  # Render default
     branch: master
     healthCheckPath: /health

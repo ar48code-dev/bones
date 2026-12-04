@@ -17,4 +17,5 @@ scripts
 *.key
 !docs/scorecard.json
 !docs/mutants.json
+!docs/skeleton.json
 !docs/CONTRACT.md
