@@ -1,4 +1,4 @@
-"""Second Chance's logic with no web framework in it (B1 to B7, B11, B12).
+"""Staged Pay's logic with no web framework in it (B1 to B7, B11, B12).
 
 A WALLET is one visitor's play area: a SIMULATED provider (in memory), a signed policy file, a hash-chained journal, signed receipts and the staged
 payments. Nothing here moves money or contacts a network. A payment goes: propose (planner, closed schema, signed policy) -> approve (single-use
@@ -38,12 +38,15 @@ from bones.version import RUNTIME_VERSION
 
 from . import rules
 from .planner import EVIL_PAYMENTS, EvilPaymentPlanner, PaymentIntentPlanner, StaticPaymentPlanner
+from .providers.paypal_sandbox import ApprovalRequired
 from .providers.simulated import KINDS, OPS, ProviderError, ProviderTimeout, SimulatedProvider
 
 S = 10**9
 WALLET_ID = re.compile(r"\A[0-9a-f]{32}\Z")
 PLANNERS = ("rules", "evil")
 MODE = "simulated_provider"
+SANDBOX_NOTICE = ("PayPal Sandbox: PayPal's test environment. Only test accounts and test money are involved; no real account is charged. "
+                  "The app talks to PayPal over the internet and a person must approve each payment at PayPal first.")
 NOTICE = "Simulated provider: this is a simulation. No money moves, no bank or card is involved, and nothing leaves this server."
 DEFAULT_POLICY: dict[str, Any] = {
     "limits": {"per_payment_minor": 20000, "daily_minor": 50000, "max_payments_per_plan": 3, "min_hold_seconds": 10, "max_hold_seconds": 600},
@@ -74,6 +77,7 @@ class SCConfig:
     auto_reconcile_seconds: int = 0              # how long a payment stays "unconfirmed" before the clock reconciles it by itself (the person can always do it sooner)
     clock: Callable[[], int] = time.time_ns
     ids: Callable[[], str] = field(default=lambda: os.urandom(16).hex())
+    provider_factory: Callable[[Callable[[], int], int], Any] | None = None     # (clock, grace_ns) -> a provider; default: the simulation
 
 
 @dataclass
@@ -97,6 +101,7 @@ class _Item:
     refunded: int = 0
     reason: str = ""
     unknown_at: int = 0
+    approval_url: str = ""
 
 
 @dataclass
@@ -115,7 +120,7 @@ class _Wallet:
     dir: str
     meta: dict[str, Any]
     journal: Journal
-    provider: SimulatedProvider
+    provider: Any                                      # SimulatedProvider (default) or PayPalSandboxProvider; the port of bones.commit plus reads
     sc: StagedCommit
     receipts: ReceiptWriter
     blocked: BlockedLog
@@ -218,16 +223,22 @@ class SecondChanceService:
         caps = probe_platform()
         clock = self.cfg.clock
         journal = Journal(folder, scope_mode=caps.scope_mode, rename_mode=caps.rename_mode, clock=clock)
-        provider = SimulatedProvider(clock, grace_ns=self.cfg.grace_seconds * S)
+        provider = self.cfg.provider_factory(clock, self.cfg.grace_seconds * S) if self.cfg.provider_factory else SimulatedProvider(clock, grace_ns=self.cfg.grace_seconds * S)
         w = _Wallet(wallet_id, folder, {"created_ns": clock(), "expires_at_ns": clock() + self.cfg.wallet_seconds * S}, journal, provider,
                     StagedCommit(provider, clock), ReceiptWriter(os.path.join(folder, "receipts.jsonl"), self._key, clock=clock), BlockedLog(clock))
         self._write_policy(w, DEFAULT_POLICY["limits"], DEFAULT_POLICY["allowlists"]["payees"], DEFAULT_POLICY["allowlists"]["currencies"])
         return w
 
+    def provider_info(self) -> dict[str, Any]:
+        """Which provider every wallet here uses, for the page before any wallet exists."""
+        provider = self.cfg.provider_factory(self.cfg.clock, 0) if self.cfg.provider_factory else None        # building one makes no call
+        simulated = provider is None or bool(provider.simulated)
+        return {"provider": "Simulated provider" if provider is None else provider.label, "simulated": simulated, "notice": NOTICE if simulated else SANDBOX_NOTICE}
+
     def wallet_info(self, wallet_id: str) -> dict[str, Any]:
         w = self._get(wallet_id)
         with w.lock:
-            return {"mode": MODE, "provider": w.provider.label, "notice": NOTICE, "expires_at_ns": w.meta["expires_at_ns"],
+            return {"mode": MODE, "provider": w.provider.label, "notice": NOTICE if w.provider.simulated else SANDBOX_NOTICE, "expires_at_ns": w.meta["expires_at_ns"],
                     "seconds_left": max(0, (w.meta["expires_at_ns"] - self.cfg.clock()) // S), "policy": self._policy_view(w), "spent_today": self._spent(w),
                     "default_hold_seconds": PaymentIntentPlanner.DEFAULT_HOLD_SECONDS}
 
@@ -454,18 +465,19 @@ class SecondChanceService:
             plan_id = self.cfg.ids()
             w.plans[plan_id] = _Plan(checked["actions"], text, chosen.name, bound, root, policy.sha256)
             currency = checked["actions"][0]["currency"]
-            cards = [self._card(i, a) for i, a in enumerate(checked["actions"])]
+            cards = [self._card(i, a, w.provider.simulated) for i, a in enumerate(checked["actions"])]
             return {"ok": True, "plan_id": plan_id, "goal": text, "planner": chosen.name, "plan": {"actions": checked["actions"]}, "cards": cards,
                     "policy_checks": checked["checks"], "total": checked["total"], "total_text": rules.money(checked["total"], currency), "provider": w.provider.label,
-                    "notice": NOTICE}
+                    "notice": NOTICE if w.provider.simulated else SANDBOX_NOTICE}
 
     @staticmethod
-    def _card(index: int, a: Mapping[str, Any]) -> dict[str, Any]:
+    def _card(index: int, a: Mapping[str, Any], simulated: bool = True) -> dict[str, Any]:
         text = rules.money(a["amount"], a["currency"])
         return {"index": index, "payee": a["payee"], "amount": a["amount"], "amount_text": text, "currency": a["currency"], "hold_seconds": a["hold_seconds"],
                 "memo": a["memo"], "control": "STAGED_COMMIT", "badge": "PARTIALLY_REVERSIBLE", "after_capture_badge": "NO_UNDO",
                 "what_happens": [f"Nothing is sent to the provider until you press Approve.",
-                                 f"On approval {text} is held (authorized) with the simulated provider. No money moves yet.",
+                                 (f"On approval {text} is held (authorized) with the simulated provider. No money moves yet." if simulated else
+                                  f"On approval an order is created in the PayPal Sandbox. You approve it there with a test account, and then {text} is held (authorized). Test money only."),
                                  f"You can cancel for {a['hold_seconds']} seconds. Cancelling releases the hold: nothing is ever taken.",
                                  "When the window ends without a cancel, the payment is captured exactly once.",
                                  "After capture it cannot be undone. Only a refund, a new separate step that may involve fees, is possible."]}
@@ -512,6 +524,7 @@ class SecondChanceService:
             ref, expires_at = w.sc.stage(payload, key)
         except ProviderError as exc:
             item.status, item.intent, item.note, item.unknown_at = "unconfirmed", "stage", str(exc), self.cfg.clock()
+            item.approval_url = exc.url if isinstance(exc, ApprovalRequired) else ""
             w.items[f"key:{key}"] = item
             self._log(w, "pay_unknown", {"op": "stage", "key": key, "plan_id": plan_id, "index": index, "amount": action["amount"], "currency": action["currency"], "why": str(exc)[:200]})
             return item
@@ -520,7 +533,7 @@ class SecondChanceService:
 
     def _record_staged(self, w: _Wallet, item: _Item, ref: str, expires_at: int) -> None:
         item.ref, item.expires_at = ref, expires_at
-        item.status, item.intent, item.note = "pending", None, ""
+        item.status, item.intent, item.note, item.approval_url = "pending", None, "", ""
         w.items.pop(f"key:{item.key}", None)
         w.items[ref] = item
         p = item.payload
@@ -541,6 +554,7 @@ class SecondChanceService:
             ref, expires_at = w.sc.stage(item.payload, item.key)
         except ProviderError as exc:
             item.note = str(exc)
+            item.approval_url = exc.url if isinstance(exc, ApprovalRequired) else ""
             self._log(w, "pay_unknown", {"op": "stage", "key": item.key, "plan_id": item.plan_id, "index": item.index, "amount": item.payload["amount"], "currency": item.payload["currency"],
                                          "why": str(exc)[:200]})
             return {"ok": False, "item": self._view(w, item)}
@@ -670,7 +684,10 @@ class SecondChanceService:
     def _reconcile(self, w: _Wallet, item: _Item) -> dict[str, Any]:
         """Ask the provider what is true (reading is never failed on purpose) and adopt it. Adopting goes through the same idempotent calls as the original
         step, so it records the outcome and cannot capture twice; if one of THOSE calls fails too, the payment stays unconfirmed and nothing is guessed."""
-        said = w.provider.status(item.ref)
+        try:
+            said = w.provider.status(item.ref)
+        except ProviderError as exc:                                                       # a read that cannot be answered is not a guess either
+            return {"ok": False, **self._unknown(w, item, item.intent or "reconcile", exc), "provider_said": "unknown"}
         said_word = {PENDING: "pending", COMMITTED: "committed", CANCELLED: "cancelled", EXPIRED: "expired", REFUNDED: "refunded", None: "unknown"}[said]
         if item.status == "unconfirmed":
             self._log(w, "pay_reconciled", {"ref": item.ref, "op": item.intent or "", "provider_said": said_word})
@@ -735,10 +752,12 @@ class SecondChanceService:
         now = self.cfg.clock()
         p = item.payload
         text = rules.money(p["amount"], p["currency"])
+        where = "simulated provider" if w.provider.simulated else "PayPal Sandbox"
         detail = {
-            "pending": f"{text} is held at the simulated provider; nothing has been taken. Cancel until the window ends.",
-            "unconfirmed": item.note + ". Check with the provider before anything else.",
-            "committed": f"{text} was captured at the simulated provider. It cannot be undone; only a refund (a new, separate step, possibly with fees) is possible.",
+            "pending": f"{text} is held at the {where}; nothing has been taken. Cancel until the window ends.",
+            "unconfirmed": (f"Approve this payment in the PayPal Sandbox (test money), then press Check. Nothing is held until you do." if item.approval_url
+                            else item.note + ". Check with the provider before anything else."),
+            "committed": f"{text} was captured at the {where}. It cannot be undone; only a refund (a new, separate step, possibly with fees) is possible.",
             "refunded": f"{rules.money(item.refunded, p['currency'])} was refunded. The capture of {text} stays in the history; a refund is not an undo.",
             "cancelled": f"Cancelled before capture: the hold of {text} was released and no money moved.",
             "expired": f"The authorization ended before capture: the hold of {text} was released and no money moved.",
@@ -748,7 +767,7 @@ class SecondChanceService:
         return {"ref": item.ref, "plan_id": item.plan_id, "index": item.index, "payee": p["payee"], "amount": p["amount"], "amount_text": text, "currency": p["currency"],
                 "memo": p["memo"], "hold_seconds": p["window_ns"] // S, "status": item.status, "badge": STATUS_BADGE[item.status], "actions": actions, "detail": detail,
                 "seconds_left": max(0, (item.capture_at - now) // S) if item.status in ("pending", "unconfirmed") else 0, "capture_at_ns": item.capture_at,
-                "captured": item.captured, "refunded": item.refunded, "provider": w.provider.label, "goal": item.goal}
+                "captured": item.captured, "refunded": item.refunded, "provider": w.provider.label, "goal": item.goal, "approval_url": item.approval_url}
 
     def items(self, wallet_id: str) -> list[dict[str, Any]]:
         w = self._get(wallet_id)

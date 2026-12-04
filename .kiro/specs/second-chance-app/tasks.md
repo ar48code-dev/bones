@@ -10,4 +10,4 @@ Priority: all [P1] except the cut item. **Quality gate:** Second Chance is done 
 - [x] B-7 [P1] Front end with badge, countdown, timeline, honest wording. (B10)
 - [x] B-8 [P1] Journal, receipts, parity check. (B11, B12)
 - [ ] B-10 [P1] (README, Dockerfile, image build and run, docs rows done; not deployed because the host is not chosen, so left open) README for this app, Dockerfile, deploy, update docs/REAL_VS_SIMULATED.md.
-- [ ] B-9 [CUT] Optional PayPalSandboxProvider behind env flags.
+- [ ] B-9 [P1] (adapter, sandbox-only guard, service and page wiring, `scripts/paypal_sandbox_check.py` and tests against a stand-in are done; left open until the check has been run against the real PayPal sandbox with real credentials) Optional PayPalSandboxProvider behind env flags.

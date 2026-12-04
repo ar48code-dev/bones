@@ -38,7 +38,7 @@ def test_the_modules_in_the_image_import_only_what_the_image_installs():
                     mods = [a.name.split(".")[0] for a in node.names] if isinstance(node, ast.Import) else ([node.module.split(".")[0]] if isinstance(node, ast.ImportFrom) and node.level == 0 and node.module else [])
                     for m in mods:
                         assert m in stdlib or m in allowed, (os.path.join(base, name), m)
-# --- Second Chance has its own image ----------------------------------------------------------------------------------------------------
+# --- Staged Pay has its own image ----------------------------------------------------------------------------------------------------
 SC = open(os.path.join(REPO, "Dockerfile.second_chance"), encoding="utf-8").read()
 def test_the_second_chance_image_is_python_311_non_root_and_copies_only_its_own_app():
     assert re.search(r"^FROM python:3\.11-slim$", SC, re.M) and re.search(r"^USER sc$", SC, re.M)

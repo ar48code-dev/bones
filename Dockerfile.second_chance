@@ -1,4 +1,4 @@
-# Second Chance (simulated provider) on Python 3.11. Build:  docker build -f Dockerfile.second_chance -t second-chance .
+# Staged Pay (simulated provider) on Python 3.11. Build:  docker build -f Dockerfile.second_chance -t second-chance .
 # Run:  docker run -p 8001:8001 -e SC_ALLOWED_ORIGINS=http://127.0.0.1:8001 second-chance
 # No credentials are needed or read. The payment provider is a SIMULATION in memory: no money moves and nothing leaves the container.
 FROM python:3.11-slim

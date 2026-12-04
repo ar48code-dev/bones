@@ -1,4 +1,4 @@
-"""Second Chance's HTTP layer, tested through the real FastAPI routes (no network, no browser). Who may do what is `bones.access.AccessControl`:
+"""Staged Pay's HTTP layer, tested through the real FastAPI routes (no network, no browser). Who may do what is `bones.access.AccessControl`:
 reading needs a browser session or the agent credential; creating a wallet, planning and simulating provider failures need a session with the CSRF header
 and an allowed Origin (or the agent credential); everything that moves a payment between states (approve, cancel, capture now, refund, reconcile) and
 changing the policy are approval: ONLY a browser session with CSRF and Origin may do them. The agent credential gets 403 there, always."""
@@ -308,3 +308,56 @@ def test_your_own_plan_can_be_approved_by_the_person_but_not_by_the_agent(app, w
     assert p.status_code == 200 and p.json()["ok"]
     assert app.client.post(f"/api/wallet/{wid}/plan/{p.json()['plan_id']}/approve", json={}, headers=AGENT_H).status_code == 403
     assert app.post(f"/api/wallet/{wid}/plan/{p.json()['plan_id']}/approve").json()["ok"] is True
+
+
+# --- choosing the provider from the environment (default: the simulation; PayPal Sandbox only when asked and fully configured) ----------------------
+def test_the_default_provider_needs_no_settings_and_is_the_simulation():
+    from apps.second_chance.server import provider_factory_from_env
+    assert provider_factory_from_env({}, ["http://127.0.0.1:8001"]) is None
+    assert provider_factory_from_env({"SC_PROVIDER": "simulated"}, ["http://127.0.0.1:8001"]) is None
+
+
+def test_paypal_sandbox_is_used_only_when_asked_for_and_its_credentials_come_from_the_environment():
+    from apps.second_chance.server import provider_factory_from_env
+    from bones.clock import FakeClock
+    env = {"SC_PROVIDER": "paypal_sandbox", "PAYPAL_CLIENT_ID": "id-123", "PAYPAL_CLIENT_SECRET": "very-secret-456"}
+    factory = provider_factory_from_env(env, ["https://pay.example"])
+    provider = factory(FakeClock(1), 60 * 10**9)
+    assert provider.label == "PayPal Sandbox" and "very-secret-456" not in repr(provider) and provider._return == "https://pay.example/"
+
+
+@pytest.mark.parametrize("env,missing,present", [
+    ({"SC_PROVIDER": "paypal_sandbox"}, ("PAYPAL_CLIENT_ID", "PAYPAL_CLIENT_SECRET"), ()),
+    ({"SC_PROVIDER": "paypal_sandbox", "PAYPAL_CLIENT_ID": "id-VALUE-1"}, ("PAYPAL_CLIENT_SECRET",), ("id-VALUE-1",)),
+    ({"SC_PROVIDER": "paypal_sandbox", "PAYPAL_CLIENT_ID": "id-VALUE-1", "PAYPAL_CLIENT_SECRET": "   "}, ("PAYPAL_CLIENT_SECRET",), ("id-VALUE-1",)),
+    ({"SC_PROVIDER": "paypal_sandbox", "PAYPAL_CLIENT_SECRET": "secret-VALUE-2"}, ("PAYPAL_CLIENT_ID",), ("secret-VALUE-2",))])
+def test_a_half_configured_paypal_sandbox_refuses_to_start_and_names_only_the_missing_variables(env, missing, present):
+    from apps.second_chance.server import provider_factory_from_env
+    with pytest.raises(RuntimeError) as e:
+        provider_factory_from_env(env, ["http://127.0.0.1:8001"])
+    text = str(e.value)
+    assert all(m in text for m in missing)
+    assert all(name not in text for name in ("PAYPAL_CLIENT_ID", "PAYPAL_CLIENT_SECRET") if name not in missing)      # only what is missing is named
+    assert not any(value in text for value in present)                                                              # no value is ever echoed
+
+
+def test_an_unknown_provider_name_refuses_to_start():
+    from apps.second_chance.server import provider_factory_from_env
+    for bad in ("paypal", "live", "PAYPAL_SANDBOX", "paypal_live", ""):
+        with pytest.raises(RuntimeError):
+            provider_factory_from_env({"SC_PROVIDER": bad}, ["http://127.0.0.1:8001"])
+
+
+def test_info_says_which_provider_is_in_use_and_whether_it_is_the_simulation(tmp_path):
+    from apps.second_chance.providers.paypal_sandbox import PayPalSandboxProvider
+    from tests.unit.fake_paypal import FakePayPal
+    default = App(tmp_path / "a")
+    paypal = App(tmp_path / "b", cfg={"provider_factory": lambda clock, grace: PayPalSandboxProvider(clock, "id", "secret", transport=FakePayPal("id", "secret"), grace_ns=grace)})
+    try:
+        d, p = default.client.post("/api/auth") and default.client.get("/api/info").json(), paypal.client.post("/api/auth") and paypal.client.get("/api/info").json()
+        assert d["provider"] == "Simulated provider" and d["simulated"] is True and "no money" in d["notice"].lower()
+        assert p["provider"] == "PayPal Sandbox" and p["simulated"] is False and "sandbox" in p["notice"].lower() and "simulation" not in p["notice"].lower()
+    finally:
+        for a in (default, paypal):
+            a.client.close()
+            a.service.close()

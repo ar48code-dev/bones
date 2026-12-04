@@ -1,4 +1,4 @@
-"""Second Chance's rules, all pure: the closed payment-plan schema (like BONES' file-plan schema, one operation only), the checks against the SIGNED
+"""Staged Pay's rules, all pure: the closed payment-plan schema (like BONES' file-plan schema, one operation only), the checks against the SIGNED
 policy (B2), amounts in whole minor units (never floats), and the plan hash an approval binds to.
 
 A payment plan is {"actions": [authorize_payment, ...]} plus the optional fields intent, planner, plan_id, created_at that the planner gate stamps.

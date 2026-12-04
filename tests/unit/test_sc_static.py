@@ -1,4 +1,4 @@
-"""Second Chance (B10): the front end's files, checked as text. The Content-Security-Policy the server sends allows no inline script and no inline style, so the page
+"""Staged Pay (B10): the front end's files, checked as text. The Content-Security-Policy the server sends allows no inline script and no inline style, so the page
 must have none. File names and everything else that comes from the server are DATA: the script may only put them on the page as text. The page must
 show the hosted-sandbox badge, teach the five steps, say what is real and what is not, and be usable by keyboard and screen reader. The real
 browser run is in tests/e2e/test_sc_browser.py."""
@@ -20,7 +20,7 @@ def test_the_page_has_no_inline_script_no_inline_style_and_no_event_attributes()
     assert not re.search(r"javascript:", HTML + JS, re.I)
 def test_the_page_makes_no_request_to_another_site():
     for text in (HTML, JS, CSS):
-        assert not re.search(r"(?:https?:)?//(?!www\.w3\.org)[a-z0-9.-]+\.[a-z]{2,}", re.sub(r"<!--.*?-->", "", text, flags=re.S).replace("http://www.w3.org/2000/svg", "")), "an external address"
+        assert not re.search(r"(?:https?:)?//(?!www\.w3\.org)[a-z0-9.-]+\.[a-z]{2,}", re.sub(r"<!--.*?-->", "", text, flags=re.S).replace("http://www.w3.org/2000/svg", "").replace('startsWith("https://www.sandbox.paypal.com/")', "")), "an external address"      # the one allowed literal: the guard of the buyer-approval LINK (a click, not a request)
     assert "@import" not in CSS and "url(http" not in CSS
 def test_the_script_never_turns_text_into_markup():
     for banned in ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "eval(", "new Function", "setTimeout(\"", "setInterval(\"", "srcdoc"):
@@ -128,3 +128,11 @@ def test_the_server_serves_the_scorecard_page_with_the_policy(tmp_path):
     finally:
         client.close()
         service.close()
+
+
+def test_the_page_shows_the_provider_the_server_reports_and_links_the_buyer_approval_only_to_the_paypal_sandbox():
+    assert "info.simulated" in JS and "info.provider" in JS                              # the badge and the labels follow what the server says
+    assert 'https://www.sandbox.paypal.com/' in JS and 'noopener' in JS and 'noreferrer' in JS and '"_blank"' in JS
+    assert "approval_url" in JS.split("function sig")[1].split("}")[0]                   # a change of the link re-draws the payment
+    assert re.search(r'startsWith\("https://www\.sandbox\.paypal\.com/"\)', JS)         # nothing else is ever put in an href
+    assert "Approve in PayPal Sandbox" in JS

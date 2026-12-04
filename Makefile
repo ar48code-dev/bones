@@ -1,4 +1,4 @@
-.PHONY: test test-fast test-all test-disk test-310 test-311 props fuzz mutants orbit second-chance
+.PHONY: test test-fast test-all test-disk test-310 test-311 props fuzz mutants orbit second-chance second-chance-paypal paypal-check
 SEED   ?= 20261127
 TRIALS ?= 300
 # Use the project's virtual environment when it exists (no need to activate it); override with `make test PY=python3.11`.
@@ -29,5 +29,12 @@ mutants:        ## the headline planted bugs (R25) -> docs/mutants.json; `make f
 	$(PY) tests/mutation/run_mutants.py --out docs/mutants.json
 orbit:          ## local ORBIT app on http://127.0.0.1:8000
 	$(PY) -m uvicorn apps.orbit.server:make_app --factory --port 8000
-second-chance:  ## local Second Chance app on http://127.0.0.1:8001
+second-chance:  ## local Staged Pay app on http://127.0.0.1:8001
 	$(PY) -m uvicorn apps.second_chance.server:make_app --factory --port 8001
+# PayPal Sandbox (test money only). Credentials come from a file outside the repository (default ~/.config/bones/paypal.env, mode 600, two lines:
+# PAYPAL_CLIENT_ID=... and PAYPAL_CLIENT_SECRET=...). Override the path with PAYPAL_ENV=/path/to/file.
+PAYPAL_ENV ?= $(HOME)/.config/bones/paypal.env
+second-chance-paypal:  ## Staged Pay with the PayPal Sandbox provider on http://127.0.0.1:8001
+	@set -a; . "$(PAYPAL_ENV)"; set +a; SC_PROVIDER=paypal_sandbox $(PY) -m uvicorn apps.second_chance.server:make_app --factory --port 8001
+paypal-check:   ## check the PayPal Sandbox provider against the real sandbox (you approve two test orders as the sandbox buyer)
+	@set -a; . "$(PAYPAL_ENV)"; set +a; $(PY) scripts/paypal_sandbox_check.py

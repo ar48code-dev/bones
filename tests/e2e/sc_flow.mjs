@@ -1,4 +1,4 @@
-// Drives a real headless Chrome through Second Chance with the DevTools protocol (Node's built-in WebSocket; no package needed).
+// Drives a real headless Chrome through Staged Pay with the DevTools protocol (Node's built-in WebSocket; no package needed).
 // usage: node orbit_flow.mjs <app base url> <chrome debugging port> [screenshot folder]
 // Prints one JSON object with what it saw. Exits 1 with a message on the first thing that does not happen.
 import { writeFileSync } from "node:fs";

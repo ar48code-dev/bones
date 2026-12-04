@@ -13,7 +13,7 @@ An AI agent should be able to *propose* things. Ordinary code should *decide, re
 Two apps use the same skeleton and never import each other:
 
 - **ORBIT** (`apps/orbit/`): organizes a messy folder from a plain sentence. You see the plan as a before-and-after list, approve it, and can undo it. Undo says "restored and verified" only if the whole folder matches the original, including contents, permissions and modification times.
-- **Second Chance** (`apps/second_chance/`): payments you can still cancel. A **simulated** provider; no money moves.
+- **Staged Pay** (`apps/second_chance/`): payments you can still cancel. A **simulated** provider; no money moves.
 
 ## Try it
 
@@ -22,10 +22,10 @@ You need Python 3.10 or newer on Linux.
 ```bash
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 make orbit            # ORBIT           http://127.0.0.1:8000
-make second-chance    # Second Chance   http://127.0.0.1:8001
+make second-chance    # Staged Pay   http://127.0.0.1:8001
 ```
 
-No account, key or network access is needed. Each app opens with a generated sandbox (ORBIT: a messy folder of about 60 files on the server; Second Chance: a wallet with a simulated provider). Nothing on your computer is touched.
+No account, key or network access is needed. Each app opens with a generated sandbox (ORBIT: a messy folder of about 60 files on the server; Staged Pay: a wallet with a simulated provider). Nothing on your computer is touched.
 
 What to click in each app is written in `apps/orbit/README.md` and `apps/second_chance/README.md`. Both pages also have:
 
@@ -48,7 +48,7 @@ The runtime is in `bones/`: typed actions, validator, dry-run simulator, journal
 Full table: `docs/REAL_VS_SIMULATED.md`. In short:
 
 - **Real:** the runtime, both apps' logic, the pages, the journal, undo, receipts, the signed policy and the proof harness.
-- **Simulated:** the payment provider in Second Chance (an in-memory model; the badge says so on every screen). A real provider can differ in fees, timing and errors. A PayPal sandbox provider is not built.
+- **Simulated:** the payment provider in Staged Pay (an in-memory model; the badge says so on every screen). A real provider can differ in fees, timing and errors. An optional **PayPal Sandbox** provider exists (off by default, PayPal's test environment only, never live PayPal). It is tested against a stand-in of PayPal's published API, and against the real sandbox only when the owner runs `make paypal-check` with their own sandbox credentials; see `apps/second_chance/README.md`.
 - **Not AI:** the planners are keyword rules.
 
 ## Check it yourself

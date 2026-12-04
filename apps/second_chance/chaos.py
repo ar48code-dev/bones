@@ -1,4 +1,4 @@
-"""Second Chance's chaos checks (P-2, P-4, P-6): what `bones.chaos` runs when a visitor presses "Break it yourself".
+"""Staged Pay's chaos checks (P-2, P-4, P-6): what `bones.chaos` runs when a visitor presses "Break it yourself".
 
   commit    the staged-commit invariants of the runtime (`bones.fuzz`, with its test-double provider)
   payments  one random payment LIFE on the real service and the SIMULATED provider: proposals, approvals, cancels, captures, refunds, provider failures

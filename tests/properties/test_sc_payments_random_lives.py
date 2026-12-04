@@ -1,4 +1,4 @@
-"""Second Chance, B3 B4 B6 B7 B12 (with P10 and P11 of bones.commit): for ANY random sequence of proposing, approving, cancelling, capturing, refunding, provider
+"""Staged Pay, B3 B4 B6 B7 B12 (with P10 and P11 of bones.commit): for ANY random sequence of proposing, approving, cancelling, capturing, refunding, provider
 failures (timeout before or after, error, duplicate) and time passing, on the simulated provider:
   * the provider captures a payment at most once, never above what was authorized, never after a void or the end of the authorization;
   * a refund is never above the capture; nothing is captured that the person cancelled before the window ended and that the provider heard;

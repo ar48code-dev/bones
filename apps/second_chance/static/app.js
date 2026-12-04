@@ -1,5 +1,5 @@
 "use strict";
-/* Second Chance front end. Plain JavaScript, no build step, no library, no external request. Everything that came from the server or from a person is DATA:
+/* Staged Pay front end. Plain JavaScript, no build step, no library, no external request. Everything that came from the server or from a person is DATA:
    it is only ever put on the page with textContent or setAttribute on a fixed attribute name, never as markup. The provider is a SIMULATION and the page
    says so everywhere money is mentioned. */
 (function () {
@@ -62,9 +62,23 @@
     try { sessionStorage.removeItem("sc-wallet"); } catch (e) { /* storage may be blocked */ }
     show($("workspace"), false); show($("welcome"), true); show($("expiry"), false);
   }
+  // The badge and the labels follow what the server says it uses. Default: the simulation. Text only, never markup.
+  function applyProvider(label, simulated) {
+    state.sim = simulated; state.provider = label;
+    var badge = $("sim-badge");
+    if (badge) {
+      badge.querySelector("strong").textContent = label;
+      badge.querySelector("span").textContent = simulated ? "No money moves. No bank or card is involved." : "Test money only. No real account is charged. You approve each payment at PayPal.";
+    }
+    $("start").textContent = simulated ? "Open a simulated wallet" : "Open a PayPal Sandbox wallet";
+    $("approve-btn").textContent = simulated ? "Approve and authorize (simulated)" : "Approve and authorize (PayPal Sandbox)";
+    var first = document.querySelector("#welcome .honest li");
+    if (first && !simulated) first.textContent = "PayPal Sandbox: the payment provider is PayPal's test environment. Only test accounts and test money are involved. The app talks to PayPal over the internet, and you approve each payment at PayPal first.";
+  }
   async function login() {
     var auth = await api("POST", "/api/auth"); state.csrf = auth.csrf_token;
     var info = await api("GET", "/api/info"); state.limits = info.limits; $("pubkey").textContent = info.receipt_public_key;
+    applyProvider(info.provider, info.simulated !== false);
   }
   function refreshSoon() { refresh(true).catch(function () {}); }            // not awaited: a refresh must never keep the page "busy" and swallow the next click
   async function ensureLogin() { if (!state.csrf) await login(); }
@@ -85,7 +99,7 @@
     await ensureLogin();
     var w = await api("POST", "/api/wallet", {});
     await enter(w);
-    say("A simulated wallet is open. Nothing here moves real money.");
+    say(state.sim === false ? "A PayPal Sandbox wallet is open. Test money only." : "A simulated wallet is open. Nothing here moves real money.");
   }
   async function resume() {
     var saved = null;
@@ -155,7 +169,7 @@
       var a = await api("POST", url("/plan/" + state.plan.plan_id + "/approve"), {});
       if (a.refusal && !a.items) { showRefusal(a.refusal); say("Not approved: " + a.refusal.message); refreshSoon(); return; }
       state.plan = null; show($("plan"), false); show($("refusal"), false);
-      say(a.ok ? "Authorized (simulated). The cancel window is counting down." : "The provider did not confirm the authorization. See the payment below.");
+      say(a.ok ? (state.sim === false ? "Authorized (PayPal Sandbox). The cancel window is counting down." : "Authorized (simulated). The cancel window is counting down.") : "The provider did not confirm the authorization. See the payment below.");
       if (!a.ok && a.refusal) showRefusal(a.refusal, true);
       refreshSoon(); $("pay-h").focus();
     });
@@ -169,12 +183,15 @@
     var a = document.createElementNS(SVG, "circle"); a.setAttribute("class", "arc"); a.setAttribute("cx", "27"); a.setAttribute("cy", "27"); a.setAttribute("r", "22");
     svg.appendChild(t); svg.appendChild(a); return svg;
   }
-  function sig(i) { return [i.status, i.actions.join(","), i.detail, i.refunded].join("|"); }
+  function sig(i) { return [i.status, i.actions.join(","), i.detail, i.refunded, i.approval_url].join("|"); }
   function actionButtons(i) {
     var box = el("div", { "class": "pay-actions" });
     function btn(label, cls, fn, aria) { var b = el("button", { type: "button", "class": "ghost " + cls, text: label, "aria-label": aria || label }); b.addEventListener("click", fn); box.appendChild(b); return b; }
     if (i.actions.indexOf("cancel") >= 0) btn("Cancel", "danger", function () { move(i, "cancel"); }, "Cancel the payment to " + i.payee);
     if (i.actions.indexOf("capture_now") >= 0) btn("Capture now", "", function () { move(i, "capture-now"); }, "Capture the payment to " + i.payee + " now, before the window ends");
+    if (i.approval_url && i.approval_url.startsWith("https://www.sandbox.paypal.com/")) {
+      box.appendChild(el("a", { "class": "ghost approve-link", href: i.approval_url, target: "_blank", rel: "noopener noreferrer", text: "Approve in PayPal Sandbox", "aria-label": "Open the PayPal Sandbox to approve the payment to " + i.payee + " (opens a new tab)" }));
+    }
     if (i.actions.indexOf("reconcile") >= 0) btn("Check with the provider", "check", function () { reconcile(i); }, "Ask the provider what happened to the payment to " + i.payee);
     if (i.actions.indexOf("refund") >= 0) {
       var b = btn("Refund (not an undo)", "refund", function () {

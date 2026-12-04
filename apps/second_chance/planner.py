@@ -1,4 +1,4 @@
-"""Second Chance's planners (B1, B8). Both follow the BONES planner interface and go through `bones.planners.run_planner`, the one gate that stamps the
+"""Staged Pay's planners (B1, B8). Both follow the BONES planner interface and go through `bones.planners.run_planner`, the one gate that stamps the
 planner's name and the person's goal over whatever the planner wrote and turns crashes and malformed output into named refusals.
 
 PaymentIntentPlanner  keyword rules for ONE payment: "pay Acme $40 for invoice 123, hold it for a few minutes". It is not language understanding: it reads

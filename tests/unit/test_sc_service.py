@@ -1,4 +1,4 @@
-"""Second Chance service (B1-B7, B11, B12): wallets with a SIMULATED provider, a signed policy, approval tokens, a hash-chained journal, signed receipts,
+"""Staged Pay service (B1-B7, B11, B12): wallets with a SIMULATED provider, a signed policy, approval tokens, a hash-chained journal, signed receipts,
 a cancel window that ends in exactly one capture, honest handling of provider failures (reconcile before retry), and the ledger parity check.
 Everything runs on a FakeClock: a 'minute' costs nothing. No network, no credentials, no money."""
 import itertools

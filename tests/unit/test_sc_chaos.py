@@ -1,4 +1,4 @@
-"""Second Chance's chaos check (P-2): one trial is one random payment life (proposals, approvals, cancels, captures, refunds, provider failures and time passing)
+"""Staged Pay's chaos check (P-2): one trial is one random payment life (proposals, approvals, cancels, captures, refunds, provider failures and time passing)
 run against the real service on the simulated provider, with the invariants of the property test: at most one capture, never above the authorization, never
 after a void or expiry, the journal and the provider never disagree once settled, the journal chain and the receipts verify. A trial depends only on
 (seed, index), so a failure replays alone. It never raises: a violation or an unexpected error comes back as a failed Trial."""

@@ -407,7 +407,7 @@ def test_a_receipt_moved_to_another_position_is_caught_by_the_n_check_alone():
     b = ReceiptWriter.seal(sample(a["hash"], 5), SK)                  # chains correctly from `a` and is validly signed, but says it is number 5
     result = V.verify_chain([a, b], PK)
     assert not result.ok and result.first_bad == 1 and "receipt number" in result.reason
-# --- staged payments (Second Chance) use the staged-commit end states ------------------------------------------------------------------
+# --- staged payments (Staged Pay) use the staged-commit end states ------------------------------------------------------------------
 @pytest.mark.parametrize("status", ["committed", "cancelled", "expired", "refunded"])
 def test_the_verifier_accepts_the_end_states_of_a_staged_payment(status, tmp_path):
     chain = [ReceiptWriter.seal(sample(GENESIS, 0, status=status), SK)]

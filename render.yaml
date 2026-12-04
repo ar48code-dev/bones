@@ -1,5 +1,5 @@
 # Render Blueprint for BONES (Kiroween 2026, Skeleton Crew)
-# Two Web Services: ORBIT (file organizer) and Second Chance (payments with cancel window)
+# Two Web Services: ORBIT (file organizer) and Staged Pay (payments with cancel window)
 # No credentials needed. Wallets and sandboxes sit on the container's temporary disk; a restart or redeploy forgets them.
 # A paid plan is used so the services do not spin down after 15 minutes idle.
 

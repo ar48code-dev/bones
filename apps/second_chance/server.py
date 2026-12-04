@@ -1,4 +1,4 @@
-"""Second Chance's web layer (FastAPI). Thin on purpose: every decision about a payment is in `service.py`, `rules.py` and `bones/`; every decision about
+"""Staged Pay's web layer (FastAPI). Thin on purpose: every decision about a payment is in `service.py`, `rules.py` and `bones/`; every decision about
 WHO may call a route is `bones.access.AccessControl`.
 
   read      GET routes                                    a browser session, or the agent credential
@@ -32,6 +32,7 @@ from bones.scorecard import ScorecardError, load as load_scorecard
 
 from . import chaos as sc_chaos
 from .limits import RateLimiter
+from .providers.paypal_sandbox import PayPalSandboxProvider
 from .service import MODE, NOTICE, SCConfig, SCError, SecondChanceService
 
 LOG = logging.getLogger("second_chance")
@@ -75,7 +76,7 @@ def create_app(service: SecondChanceService, *, allowed_origins: list[str], agen
         yield
         stop.set()
 
-    app = FastAPI(title="Second Chance (simulated provider)", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
+    app = FastAPI(title="Staged Pay (simulated provider)", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     app.state.access = access
     app.state.service = service
     app.state.chaos_slots = threading.BoundedSemaphore(CHAOS_SLOTS)
@@ -172,7 +173,7 @@ def create_app(service: SecondChanceService, *, allowed_origins: list[str], agen
         denied = authorize(request, "read")
         if denied:
             return denied
-        return {"mode": MODE, "provider": "Simulated provider", "notice": NOTICE, "limits": service.limits(), "receipt_public_key": service.public_key_hex(),
+        return {"mode": MODE, **service.provider_info(), "limits": service.limits(), "receipt_public_key": service.public_key_hex(),
                 "planner": PLANNER_NOTE, "host": service.host_probe()}
 
     read_route("/api/wallet/{wallet_id}", "wallet_info")
@@ -327,11 +328,31 @@ def create_app(service: SecondChanceService, *, allowed_origins: list[str], agen
     return app
 
 
+def provider_factory_from_env(env: Any, origins: list[str]) -> Callable[[Callable[[], int], int], Any] | None:
+    """The payment provider the settings ask for. Default (nothing set, or `simulated`): None, meaning the in-memory simulation.
+    `SC_PROVIDER=paypal_sandbox` needs `PAYPAL_CLIENT_ID` and `PAYPAL_CLIENT_SECRET` from the environment and talks to PayPal's SANDBOX only (the provider refuses
+    any other host). Anything else, or a missing credential, refuses to start; the message names the missing variables and never a value."""
+    name = env.get("SC_PROVIDER", "simulated")
+    if name == "simulated":
+        return None
+    if name != "paypal_sandbox":
+        raise RuntimeError("SC_PROVIDER must be 'simulated' or 'paypal_sandbox'")
+    missing = [v for v in ("PAYPAL_CLIENT_ID", "PAYPAL_CLIENT_SECRET") if not str(env.get(v, "")).strip()]
+    if missing:
+        raise RuntimeError("SC_PROVIDER=paypal_sandbox needs these environment variables, missing: " + ", ".join(missing))
+    client_id, secret, back = env["PAYPAL_CLIENT_ID"].strip(), env["PAYPAL_CLIENT_SECRET"].strip(), origins[0].rstrip("/") + "/"
+
+    def build(clock: Callable[[], int], grace_ns: int) -> Any:
+        return PayPalSandboxProvider(clock, client_id, secret, grace_ns=grace_ns, return_url=back, cancel_url=back)
+    return build
+
+
 def make_app() -> FastAPI:
     """The app for `uvicorn --factory`. No credentials are needed or read.
       SC_BASE_DIR            where wallets live (default: a private folder under the system temp folder)
       SC_ALLOWED_ORIGINS     comma-separated page origins that may change things (default: the local ones). Set it to the public URL when hosting.
       BONES_AGENT_TOKEN      optional secret for the agent credential (read and propose only; default: random, so unusable)
+      SC_PROVIDER            `simulated` (default) or `paypal_sandbox` (needs PAYPAL_CLIENT_ID and PAYPAL_CLIENT_SECRET in the environment; PayPal's SANDBOX only)
       SC_SECURE_COOKIES=1    mark the cookie Secure (use behind https)    SC_TRUST_PROXY=1   take the client address from the last X-Forwarded-For hop"""
     if not LOG.handlers:
         handler = logging.StreamHandler()
@@ -342,8 +363,10 @@ def make_app() -> FastAPI:
     base = os.environ.get("SC_BASE_DIR") or os.path.join(tempfile.gettempdir(), f"second-chance-{os.getuid()}")
     origins = [o.strip() for o in os.environ.get("SC_ALLOWED_ORIGINS", "http://127.0.0.1:8001,http://localhost:8001").split(",") if o.strip()]
     token = os.environ.get("BONES_AGENT_TOKEN") or secrets.token_urlsafe(32)
-    service = SecondChanceService(SCConfig(base_dir=base, auto_reconcile_seconds=6))
+    factory = provider_factory_from_env(os.environ, origins)
+    service = SecondChanceService(SCConfig(base_dir=base, auto_reconcile_seconds=6, provider_factory=factory))
     host = service.host_probe()
-    LOG.info("second chance host probe: platform=%s machine=%s scope_mode=%s rename_mode=%s (provider: Simulated provider)", host["platform"], host["machine"], host["scope_mode"], host["rename_mode"])
+    LOG.info("staged pay host probe: platform=%s machine=%s scope_mode=%s rename_mode=%s (provider: %s)", host["platform"], host["machine"], host["scope_mode"], host["rename_mode"],
+             "PayPal Sandbox" if factory else "Simulated provider")
     return create_app(service, allowed_origins=origins, agent_token=token, secure_cookies=os.environ.get("SC_SECURE_COOKIES") == "1",
                       trust_proxy=os.environ.get("SC_TRUST_PROXY") == "1", tick_interval=1.0)

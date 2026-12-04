@@ -1,4 +1,4 @@
-"""Second Chance core (B1, B2, B4, B6, B7, B8, B9): the simulated provider, the payment plan rules, the signed-policy checks and the keyword planner.
+"""Staged Pay core (B1, B2, B4, B6, B7, B8, B9): the simulated provider, the payment plan rules, the signed-policy checks and the keyword planner.
 All pure: no disk, no web, no real clock (a FakeClock). The provider is a SIMULATION: an in-memory ledger that models authorize, capture, void,
 expiry and refund, with failures that can be injected. No money moves and no network is used."""
 import pytest

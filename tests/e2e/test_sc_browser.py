@@ -1,4 +1,4 @@
-"""Second Chance (B1-B10) in a REAL browser. Starts the real server (uvicorn, a throw-away base folder) and headless Chrome, and drives the page with
+"""Staged Pay (B1-B10) in a REAL browser. Starts the real server (uvicorn, a throw-away base folder) and headless Chrome, and drives the page with
 the DevTools protocol (tests/e2e/sc_flow.mjs, Node's built-in WebSocket). The flow: welcome -> start -> refused goal -> real plan -> remove a step
 -> reorder -> approve and run -> receipt and journal events -> undo (verified, folder identical) -> evil planner -> all 66 attacks -> no console errors.
 Needs `node` and `google-chrome`; if either is missing the test FAILS (it is not skipped). Set SC_SHOTS=<folder> to keep screenshots."""
@@ -68,7 +68,7 @@ def seen(tmp_path_factory):
             server.kill()
         shutil.rmtree(profile, ignore_errors=True)
 def test_the_page_says_it_is_a_simulated_provider_from_the_first_screen(seen):
-    assert "Second Chance" in seen["title"] and "Simulated provider" in seen["badge"] and seen["attacksListed"] >= 40
+    assert "Staged Pay" in seen["title"] and "Simulated provider" in seen["badge"] and seen["attacksListed"] >= 40
 def test_the_policy_is_shown_signed_with_its_limits(seen):
     assert seen["policySigned"] == "signed" and "$200.00" in seen["policyText"] and "$500.00" in seen["policyText"] and "Acme" in seen["policyText"] and re.fullmatch(r"Wallet ends in \d+:\d\d", seen["expiry"])
 def test_requests_that_break_the_policy_or_try_to_change_it_are_refused_with_the_named_rule_and_no_plan(seen):
