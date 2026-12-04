@@ -11,7 +11,7 @@ Verified in Kiro's docs: open a folder (File > Open Folder, drag and drop, or `k
 5. If you see Supervised and Autopilot modes, start in Supervised so you approve each change.
 
 ## First conversation (do not skip)
-6. Pick a model (see below), open a new chat, and paste `KIRO_MASTER_PROMPT.md`. Add this line at the end: "Do not write any code yet. First tell me what you understood, the build order, and any gaps or contradictions you found in the steering and specs."
+6. Pick a model (see below), open a new chat, and paste `docs/KIRO_MASTER_PROMPT.md`. Add this line at the end: "Do not write any code yet. First tell me what you understood, the build order, and any gaps or contradictions you found in the steering and specs."
 7. Read the answer. Fix misunderstandings in the spec files before any coding.
 
 ## Then, per task

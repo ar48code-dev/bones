@@ -25,7 +25,7 @@ The last commit after these is the one that adds this file.
 ### Files (48 tracked including this file, about 120 KB of text)
 - Specs: `.kiro/specs/{bones-runtime,orbit-app,second-chance-app,proof-playground}/{requirements,design,tasks}.md`.
 - Steering: `.kiro/steering/{honesty,product,structure,tech}.md`.
-- Root: `README.md`, `KIRO_MASTER_PROMPT.md`, `LICENSE` (name still `[YOUR NAME]`), `Makefile`, `requirements.txt`, `.gitignore`.
+- Root: `README.md`, `LICENSE` (name still `[YOUR NAME]`), `Makefile`, `requirements.txt`, `.gitignore`.
 - Docs: `BUILD_LOG`, `CONTRACT`, `DEMO_SCRIPT`, `FIRST_TIME_WITH_KIRO`, `HANDOFF` (this file), `KIRO_HOOKS`, `KIRO_WRITEUP_OUTLINE`, `KNOWN_SEED_ISSUES`, `REAL_VS_SIMULATED`, `SUBMISSION_CHECKLIST`, `repro_sibling_prefix.py`.
 - Hook scripts: `scripts/hooks/{check_properties.py,pretool_shell_guard.py,secret_scan.py,run_core_tests.sh}` (executable).
 - Tests: `tests/__init__.py`, `tests/scope_layout.py`, `tests/unit/test_scope_regression.py`, `tests/unit/test_scope_fixture_reproduces_prefix_bug.py`.
@@ -66,7 +66,7 @@ Source of truth: the `tasks.md` of each spec. Do one task at a time, run `make t
 - Provider port in both specs: `stage(payload, key)`, `commit(ref, amount)`, `cancel(ref)`, `refund(ref, amount)`, `status(ref)`.
 - Ed25519 (pure Python, RFC 8032, vectors in the tests) for policy and receipts; HMAC-SHA256 only for short-lived single-use approval tokens.
 - Scope semantics pinned by the tests: absolute paths rejected; `..` may never climb above the root even if the path re-enters by name; symlinks with absolute or escaping targets and loops rejected; the final component is never followed (so trashing a symlink that points outside is allowed); names are literal (no Unicode normalisation, case folding or percent-decoding).
-- Priorities: P0 includes the hooks (owner decision). Everything else as in `KIRO_MASTER_PROMPT.md`.
+- Priorities: P0 includes the hooks (owner decision). Everything else as in `docs/KIRO_MASTER_PROMPT.md`.
 
 ## 6. Open decisions and unverified items
 1. Which OS the IDE runs on (see section 3).

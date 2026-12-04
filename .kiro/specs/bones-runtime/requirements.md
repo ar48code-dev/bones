@@ -3,7 +3,7 @@
 ## Introduction
 A reusable, model-agnostic runtime that lets an AI agent *propose* actions while code *decides*, *records* and *reverses* them. Source of truth for equivalence levels E1-E3 and the guarantees: `docs/CONTRACT.md`. Seed code with tested behavior: `_reference/` (disclosed pre-existing work).
 
-## Scope (replaces the earlier P0/P1/P2 list in KIRO_MASTER_PROMPT.md)
+## Scope (replaces the earlier P0/P1/P2 list in docs/KIRO_MASTER_PROMPT.md)
 - **P0 (must work perfectly):** R1-R14, R16, R18, R21, R22, R24, R25, R29.
 - **P1:** R15, R17, R20, R23, R26, R27, R28.
 - **P2:** R19.
