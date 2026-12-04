@@ -65,7 +65,7 @@ def _key(session_id: str) -> str:
 class AccessControl:
     def __init__(self, agent_token: str, allowed_origins: Iterable[str], *, clock: Callable[[], int] = time.time_ns,
                  session_ttl_ns: int = DEFAULT_SESSION_TTL_NS, max_sessions: int = DEFAULT_MAX_SESSIONS,
-                 token_factory: Callable[[], str] | None = None, secure_cookies: bool = False) -> None:
+                 token_factory: Callable[[], str] | None = None, secure_cookies: bool = False, cookie_name: str = SESSION_COOKIE) -> None:
         if not isinstance(agent_token, str) or len(agent_token) < MIN_TOKEN_CHARS:
             raise ValueError(f"the agent token must be at least {MIN_TOKEN_CHARS} characters")
         origins = tuple(allowed_origins)
@@ -73,6 +73,9 @@ class AccessControl:
             raise ValueError("allowed origins must be a non-empty list of scheme://host[:port] with no path, no wildcard")
         if session_ttl_ns < 1 or max_sessions < 1:
             raise ValueError("session lifetime and session cap must be positive")
+        if not isinstance(cookie_name, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", cookie_name):
+            raise ValueError("the cookie name must be 1 to 64 letters, digits, underscores or hyphens")
+        self._cookie = cookie_name          # two apps on one host (any port) must not share a name: browsers keep cookies per host, not per port
         self._agent = agent_token
         self._origins = frozenset(origins)
         self._clock = clock
@@ -103,14 +106,14 @@ class AccessControl:
         self._sessions.pop(_key(session_id), None)
 
     def cookie_header(self, session: Session) -> str:
-        parts = [f"{SESSION_COOKIE}={session.session_id}", "Path=/", "HttpOnly", "SameSite=Strict", f"Max-Age={max(1, self._ttl // 10**9)}"]
+        parts = [f"{self._cookie}={session.session_id}", "Path=/", "HttpOnly", "SameSite=Strict", f"Max-Age={max(1, self._ttl // 10**9)}"]
         if self._secure:
             parts.append("Secure")
         return "; ".join(parts)
 
     def _session(self, cookies: Mapping[str, str]) -> Session | None:
         self._prune()
-        value = cookies.get(SESSION_COOKIE)
+        value = cookies.get(self._cookie)
         return self._sessions.get(_key(value)) if isinstance(value, str) else None
 
     # --- the decision ----------------------------------------------------------------------------------------------

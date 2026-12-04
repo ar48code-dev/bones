@@ -56,7 +56,7 @@ def create_app(service: SecondChanceService, *, allowed_origins: list[str], agen
                access: AccessControl | None = None, limiter: RateLimiter | None = None, heavy_limiter: RateLimiter | None = None,
                max_body: int = 64 * 1024, trust_proxy: bool = False, secure_cookies: bool = False, tick_interval: float = 0.0,
                static_dir: str | None = STATIC, docs_dir: str | None = None) -> FastAPI:
-    access = access or AccessControl(agent_token, allowed_origins, clock=clock, secure_cookies=secure_cookies)
+    access = access or AccessControl(agent_token, allowed_origins, clock=clock, secure_cookies=secure_cookies, cookie_name="sc_session")
     limiter = limiter or RateLimiter(per_minute=1800, burst=300, clock=clock)            # a page polls a few times a second; room for that and a full attack-lab run
     heavy_limiter = heavy_limiter or RateLimiter(per_minute=600, burst=200, clock=clock)
     stop = threading.Event()

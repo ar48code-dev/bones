@@ -76,7 +76,7 @@ def test_login_sets_an_http_only_strict_cookie_and_returns_a_csrf_token(tmp_path
     try:
         r = a.client.post("/api/auth")
         cookie = r.headers["set-cookie"]
-        assert "bones_session=" in cookie and "HttpOnly" in cookie and "SameSite=Strict" in cookie and "Path=/" in cookie
+        assert "orbit_session=" in cookie and "bones_session" not in cookie and "HttpOnly" in cookie and "SameSite=Strict" in cookie and "Path=/" in cookie
         assert len(r.json()["csrf_token"]) >= 32 and r.json()["mode"] == "hosted_sandbox"
         assert r.json()["csrf_token"] not in cookie
     finally:

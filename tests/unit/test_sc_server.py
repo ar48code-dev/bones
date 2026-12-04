@@ -60,6 +60,7 @@ def test_login_sets_an_http_only_strict_cookie(tmp_path):
     try:
         r = a.client.post("/api/auth")
         assert "HttpOnly" in r.headers["set-cookie"] and "SameSite=Strict" in r.headers["set-cookie"] and r.json()["csrf_token"] not in r.headers["set-cookie"]
+        assert r.headers["set-cookie"].startswith("sc_session=")
     finally:
         a.client.close()
         a.service.close()

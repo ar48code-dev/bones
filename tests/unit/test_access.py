@@ -221,3 +221,22 @@ def test_p_approval_needs_the_exact_origin_session_and_csrf_triple(origin, csrf,
     assert (d.status == 200) == exact
     if d.status == 200:
         assert d.principal == "human"
+
+
+def test_two_apps_on_one_host_do_not_share_a_session_cookie_name():
+    """Found by hand in a browser: both apps used `bones_session`, and browsers keep cookies per host, not per port, so on 127.0.0.1 each app's login
+    replaced the other's and the first app answered 401 to every click."""
+    a = AccessControl("a" * 32, [ORIGIN], cookie_name="orbit_session")
+    b = AccessControl("b" * 32, [ORIGIN], cookie_name="sc_session")
+    sa, sb = a.open_session(), b.open_session()
+    assert a.cookie_header(sa).startswith("orbit_session=") and b.cookie_header(sb).startswith("sc_session=")
+    jar = {"orbit_session": sa.session_id, "sc_session": sb.session_id}            # one browser, both logins at once
+    assert a.check("read", "GET", {}, jar).principal == "human" and b.check("read", "GET", {}, jar).principal == "human"
+    assert a.check("read", "GET", {}, {"sc_session": sb.session_id}).status == 401
+
+
+def test_the_cookie_name_defaults_to_the_old_one_and_must_be_a_plain_token():
+    assert AccessControl("a" * 32, [ORIGIN]).cookie_header(AccessControl("a" * 32, [ORIGIN]).open_session()).startswith("bones_session=")
+    for bad in ("", "a b", "a;b", "a=b", "é", 5):
+        with pytest.raises(ValueError):
+            AccessControl("a" * 32, [ORIGIN], cookie_name=bad)

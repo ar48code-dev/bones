@@ -58,7 +58,7 @@ def create_app(service: OrbitService, *, allowed_origins: list[str], agent_token
                access: AccessControl | None = None, limiter: RateLimiter | None = None, heavy_limiter: RateLimiter | None = None,
                max_body: int = 64 * 1024, trust_proxy: bool = False, secure_cookies: bool = False, cleanup_interval: float = 0.0,
                static_dir: str | None = STATIC, docs_dir: str | None = None) -> FastAPI:
-    access = access or AccessControl(agent_token, allowed_origins, clock=clock, secure_cookies=secure_cookies)
+    access = access or AccessControl(agent_token, allowed_origins, clock=clock, secure_cookies=secure_cookies, cookie_name="orbit_session")
     limiter = limiter or RateLimiter(per_minute=600, burst=120, clock=clock)
     heavy_limiter = heavy_limiter or RateLimiter(per_minute=180, burst=100, clock=clock)         # room for one 'run all attacks' (66 calls) at once
     stop = threading.Event()
