@@ -4,7 +4,7 @@
 0:35 Approve -> run -> "What just happened" -> press Undo -> E3 verification passes (25 s)
 1:00 Break it: chaos button, crash mid-plan -> recovery -> undo; edit a file then undo -> conflict, edit preserved (30 s)
 1:30 Evil planner: dangerous plan -> each step rejected by a named rule (20 s)
-1:50 Staged Pay: pay with a hold -> countdown -> cancel -> voided; show a captured payment offers only "Refund (not undo)"; "Simulated" badge visible (30 s)
+1:50 Second Chance: pay with a hold -> countdown -> cancel -> voided; show a captured payment offers only "Refund (not undo)"; "Simulated" badge visible (30 s)
 2:20 Proof: scorecard from a real run, with limits listed (15 s)
 2:35 How Kiro built it: specs, hooks, steering, MCP, property tests (real moments only) (20 s)
 2:55 Close. No fake footage; nothing shown that does not work.
