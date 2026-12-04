@@ -83,7 +83,7 @@ def create_app(service: OrbitService, *, allowed_origins: list[str], agent_token
             stop.set()
         return lifespan
 
-    app = FastAPI(title="ORBIT (hosted sandbox)", docs_url=None, redoc_url=None, openapi_url=None, telemetry={"tracing": False}, lifespan=lifespan_factory())
+    app = FastAPI(title="ORBIT (hosted sandbox)", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan_factory())
     app.state.access = access
     app.state.service = service
     app.state.chaos_slots = threading.BoundedSemaphore(CHAOS_SLOTS)
