@@ -1,0 +1,41 @@
+# Render Blueprint for BONES (Kiroween 2026, Skeleton Crew)
+# Two Web Services: ORBIT (file organizer) and Staged Pay (payments with cancel window)
+# No credentials needed. Wallets and sandboxes live in memory (lost on restart).
+# $50 Hobby plan credit confirmed until Nov 1, 2027, so services stay always-on.
+
+services:
+  - type: web
+    name: bones-orbit
+    env: docker
+    dockerfilePath: ./Dockerfile
+    plan: starter  # Hobby plan with hackathon credit
+    region: oregon  # Render default
+    branch: master
+    healthCheckPath: /health
+    envVars:
+      - key: ORBIT_ALLOWED_ORIGINS
+        value: https://bones-orbit.onrender.com
+      - key: ORBIT_SECURE_COOKIES
+        value: "1"
+      - key: ORBIT_TRUST_PROXY
+        value: "1"
+      - key: ORBIT_BASE_DIR
+        value: /data/orbit
+
+  - type: web
+    name: bones-staged-pay
+    env: docker
+    dockerfilePath: ./Dockerfile.second_chance
+    plan: starter  # Hobby plan with hackathon credit
+    region: oregon  # Render default
+    branch: master
+    healthCheckPath: /health
+    envVars:
+      - key: SC_ALLOWED_ORIGINS
+        value: https://bones-staged-pay.onrender.com
+      - key: SC_SECURE_COOKIES
+        value: "1"
+      - key: SC_TRUST_PROXY
+        value: "1"
+      - key: SC_BASE_DIR
+        value: /data/staged-pay
