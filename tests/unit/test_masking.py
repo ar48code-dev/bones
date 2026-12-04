@@ -356,7 +356,7 @@ def test_keys_written_back_to_back_are_all_masked_in_one_go(n):
     out = mask("4111111111111111" + glued)
     assert out.text == "[CARD]" + "[SECRET]" * n and out.counts == {"card": 1, "secret": n}
 def test_a_key_glued_to_letters_is_still_masked_because_hiding_too_much_is_the_safe_direction():
-    assert mask_text("tokenAKIAIOSFODNN7EXAMPLEend") == "token[SECRET]end"
+    assert mask_text("token" + "AKIA" + "IOSFODNN7EXAMPLE" + "end") == "token[SECRET]end"        # AWS's documented example id, built from pieces so no key-shaped text sits in the repository
 def test_a_very_long_run_of_glued_keys_is_masked_in_linear_time():
     start = time.monotonic()
     out = mask(AWS * 20000)
